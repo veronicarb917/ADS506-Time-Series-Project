@@ -280,7 +280,6 @@ ggplot(monthly_status_long,
 
 ```{r}
 
-
 # Calculate actual monthly outstanding backlog
 
 # Create sequence of months
@@ -765,24 +764,21 @@ ggplot(combined_data, aes(x = month)) +
 
 ```{r}
 
-# Join monthly request volume and precipitation
-combined_data2 <- pothole_monthly |>
+# Join monthly requests and precipitation
+combined_data2 <- monthly_prcp |>
   left_join(
-    monthly_prcp,
-    by = c("month" = "Month")
-  )
+    pothole_monthly |>
+      select(month, requests_unique),
+    by = c("Month" = "month")
+  ) |>
+  arrange(Month)
 
 # Calculate scaling factor
-scale_factor <- max(
-  combined_data2$PRCP,
-  na.rm = TRUE
-) / max(
-  combined_data2$requests_unique,
-  na.rm = TRUE
-)
+scale_factor <- max(combined_data2$requests_unique, na.rm = TRUE) /
+  max(combined_data2$PRCP, na.rm = TRUE)
 
 # Plot
-ggplot(combined_data2, aes(x = as.Date(month))) +
+ggplot(combined_data2, aes(x = Month)) +
 
   # Precipitation bars
   geom_col(
@@ -801,13 +797,14 @@ ggplot(combined_data2, aes(x = as.Date(month))) +
 
   scale_y_continuous(
     name = "Precipitation (PRCP)",
+    limits = c(0, 5.5),
     sec.axis = sec_axis(
       ~ . * scale_factor,
       name = "Requests Opened"
     )
   ) +
 
-  scale_x_date(
+  scale_x_yearmonth(
     date_breaks = "1 year",
     date_labels = "%Y"
   ) +
@@ -821,10 +818,8 @@ ggplot(combined_data2, aes(x = as.Date(month))) +
 
   theme(
     plot.title = element_text(face = "bold"),
-    axis.text.x = element_text(angle = 45, hjust = 1),
-    legend.position = "bottom"
+    axis.text.x = element_text(angle = 45, hjust = 1)
   )
-
 ```
 
 
@@ -1351,7 +1346,7 @@ fit <- train_data |>
     # ETS(M,N,M) on log counts
     ets_mnm_log = ETS(log(requests_unique) ~ error('M') + trend('N') + season('M')),
     # TSLM
-    
+    tslm = TSLM(requests_unique ~ trend() + season()),
     # ARIMA
 
   )
@@ -1367,7 +1362,7 @@ fit_prcp <- train_data |>
     ets_mnm_log = ETS(log(requests_unique) ~ error('M') + trend('N') + season('M')),
     
     # TSLM draft with precipitation
-    tslm_prcp = TSLM(requests_unique ~ trend() + season() + PRCP + prcp_lag1),
+    tslm_p = TSLM(requests_unique ~ PRCP + trend() + season()),
     
     # ARIMA draft with precipitation
     arima_prcp = ARIMA(requests_unique ~ PRCP + prcp_lag1)
@@ -2112,7 +2107,7 @@ ggplot() +
   # Labels
   labs(
     title = "Final TSLM Model Comparison",
-    subtitle = "Baseline TSLM vs Box-Cox Fourier K = 4",
+    subtitle = "Baseline TSLM vs Box-Cox Fourier K = 2",
     x = "Month",
     y = "Unique Requests",
     colour = NULL
