@@ -560,10 +560,10 @@ ggplot(
   ) +
 
   labs(
-    title = "Average Pothole Repair Time by Month",
+    title = "Average Pothole Lead Time by Month",
     subtitle = "Mean across years with ±1 standard deviation",
     x = "Month",
-    y = "Average Repair Time (Days)"
+    y = "Average Lead Time (Days)"
   ) +
 
   theme_minimal() +
