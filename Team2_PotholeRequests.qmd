@@ -534,6 +534,22 @@ ggplot(
     width = 0.7
   ) +
 
+  geom_hline(
+  yintercept = 10,
+  color = "black",
+  linetype = "dashed",
+  linewidth = 0.8
+) +
+  
+    annotate("text",
+           x = 12,
+           y = 10,
+           label = "Estimate (Days)",
+           hjust = 1.1,
+           vjust = -0.5,
+           color = "black",
+           size = 3.5) +
+
   geom_errorbar(
     aes(
       ymin = lower_sd,
