@@ -167,6 +167,18 @@ ggplot() +
   geom_line(data = pothole_monthly |> mutate(month = as.Date(month)),
             aes(x = month, y = requests_unique * scale_factor, 
                 color = "Requests")) +
+  geom_hline(yintercept = 10,
+             color = "black",
+             linetype = "dashed",
+             linewidth = 0.8) +
+  annotate("text",
+           x = max(mo_lead_time$month),
+           y = 10,
+           label = "Estimate (Days)",
+           hjust = 1.1,
+           vjust = -0.5,
+           color = "black",
+           size = 3.5) +
   scale_y_continuous(
     name = "Average Lead Time (Days)",
     sec.axis = sec_axis(
@@ -710,7 +722,6 @@ g3 <- ggplot(mo_lead_time,
 
 ```
 
-
 ```{r}
 
 # Join monthly request volume and lead time
@@ -821,7 +832,6 @@ ggplot(combined_data2, aes(x = Month)) +
     axis.text.x = element_text(angle = 45, hjust = 1)
   )
 ```
-
 
 ### Weekly lead time
 
@@ -1348,9 +1358,16 @@ fit <- train_data |>
     # TSLM
     tslm = TSLM(requests_unique ~ trend() + season()),
     # ARIMA
-
+    arima_bc = ARIMA(box_cox(requests_unique, -0.4)),
+    # Naive
+    naive = NAIVE(requests_unique),
+    # Seasonal naive
+    snaive = SNAIVE(requests_unique)
+  ) |>
+  mutate(
+    ensembe_np = (ets_mnm_log + tslm + arima_bc) / 3
   )
-
+ 
 ```
 
 ## Fit with precipitation
@@ -1364,9 +1381,10 @@ fit_prcp <- train_data |>
     # TSLM draft with precipitation
     tslm_p = TSLM(requests_unique ~ PRCP + trend() + season()),
     
-    # ARIMA draft with precipitation
-    arima_prcp = ARIMA(requests_unique ~ PRCP + prcp_lag1)
-  )
+    # ARIMA  with precipitation
+    arima_prcp = ARIMA(box_cox(requests_unique, -0.4) ~ PRCP + prcp_lag1)
+  ) |>
+  mutate(ensemble_prcp = (tslm_p + arima_prcp) / 2)
 ```
 
 ```{r}
@@ -1415,6 +1433,125 @@ fc_prcp |>
        subtitle = 'Dashed line = actual validation data',
        y = 'Unique pothole requests', x = NULL) +
   theme(legend.position = 'none')
+```
+
+### **Cross-Validation**
+
+```{r}
+# Fit all final models with cross validation
+# Rolling forecasting origin w/ 1 year increments (start with 5 years)
+cv_data <- train_data |>
+  stretch_tsibble(.init = 12 * 5, .step = 12)
+# Note: last month is May 2025
+
+# Identify the end date of each training fold
+cv_folds <- cv_data |>
+  as_tibble() |>
+  group_by(.id) |>
+  summarise(
+    train_end = max(month),
+    .groups = "drop"
+  )
+
+# Match each fold to its following 12 months
+cv_new_data <- tidyr::crossing(
+  cv_folds,
+  train_data |> as_tibble()
+) |>
+  filter(
+    month > train_end,
+    month <= train_end + 12
+  ) |>
+  group_by(.id) |>
+  filter(n() == 12) |>
+  ungroup() |>
+  as_tsibble(key = .id, index = month)
+
+# Rolling forecasting origin: 5-year initial window, 1-year increments
+cv_all <- train_data |>
+  stretch_tsibble(.init = 12 * 5, .step = 12) |>
+  filter(.id %in% 1:4) |>
+  model(
+    # Non-precipitation models
+    ets_mnm_log = ETS(
+      log(requests_unique) ~ error("M") +
+        trend("N") + season("M")
+    ),
+    tslm = TSLM(requests_unique ~ trend() + season()),
+    arima_bc = ARIMA(box_cox(requests_unique, -0.4)),
+    naive = NAIVE(requests_unique),
+    snaive = SNAIVE(requests_unique),
+    # Precipitation models
+    tslm_p = TSLM(
+      requests_unique ~ PRCP + trend() + season()
+    ),
+    arima_prcp = ARIMA(
+      box_cox(requests_unique, -0.4) ~ PRCP + prcp_lag1
+    )
+  ) |>
+  mutate(
+    ensemble_prcp = (tslm_p + arima_prcp) / 2,
+    ensemble_np = (ets_mnm_log + tslm + arima_bc) / 3
+  )
+
+# Forecast precipitation models
+cv_fc_prcp <- cv_all |>
+  select(tslm_p, arima_prcp) |>
+  forecast(new_data = cv_new_data)
+
+# Forecast non-precipitation models
+cv_fc_np <- cv_all |>
+  select(ets_mnm_log, tslm, arima_bc, naive, snaive) |>
+  forecast(h = "1 year")
+
+# Precipitation Cross Validation Accuracy
+cv_fc_all <- bind_rows(cv_fc_np, cv_fc_prcp)
+
+cv_accuracy_all <- cv_fc_all |>
+  accuracy(cv_new_data) |>
+  as_tibble() |>
+  group_by(.model) |>
+  summarise(
+    RMSE = sqrt(mean(RMSE^2)),
+    MAE = mean(MAE),
+    MAPE = mean(MAPE),
+    .groups = "drop"
+  ) |>
+  arrange(RMSE)
+
+cv_accuracy_all |>
+  gt() |>
+  fmt_number(decimals = 1) |>
+  tab_header("Overall Cross-Validation Accuracy")
+
+```
+
+## **Final Forecast (Non-Precipitation)**
+
+```{r}
+# Wet winter 12-Month Prediction using 2023
+pothole_monthly
+wet_prcp <- pothole_monthly |>
+  as_tibble() |>
+  filter(
+    month >= yearmonth("2022 Dec"),
+    month <= yearmonth("2023 Mar")
+  ) |>
+  mutate(calendar_month = lubridate::month(month)) |>
+  select(calendar_month, wet_PRCP = PRCP)
+
+
+# Average Rainfall 12-Month Prediction
+# Historical monthly precipitation averages (all data)
+avg_prcp <- pothole_monthly |>
+  as_tibble() |>
+  mutate(calendar_month = lubridate::month(month)) |>
+  group_by(calendar_month) |>
+  summarise(
+    PRCP = mean(PRCP, na.rm = TRUE),
+    .groups = "drop"
+  )
+avg_prcp
 ```
 
 ### TSLM Modeling
@@ -2694,8 +2831,8 @@ Validation Results: Of the box-cox transformed models, the auto-selected model h
 ```{r}
 # Forecast Comparisons
 val_fc2 |>
-  autoplot(train |> filter_index('2022 Jan' ~ .)) +
-  autolayer(validation, Requests, color = "black") +
+  autoplot(train_data |> filter_index('2022 Jan' ~ .)) +
+  autolayer(val_data, requests_unique, color = "black") +
   facet_wrap(vars(.model)) +
   theme(
     axis.text.x = element_text(
