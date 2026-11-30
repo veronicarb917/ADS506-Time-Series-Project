@@ -15,14 +15,19 @@ library(fpp3)
 library(patchwork)
 library(gt)
 library(slider)
+library(lubridate)
+library(scales)
+library(ggplot2)
 dir.create('figures', showWarnings = FALSE)
 ```
 
 ## Data Inspection
 
 ```{r}
+#| message: false
 pothole <- read_csv('Data/get_it_done_pothole_requests_datasd.csv')
-head(pothole)
+head(pothole) |> 
+       knitr::kable()
 ```
 
 ```{r}
@@ -100,7 +105,7 @@ pothole_unique <- pothole |>
 # orignal vs duplicates 
 pothole_unique |> 
   count(is_unique) |> 
-  mutate(share = n/sum(n))
+  mutate(share = n/sum(n)) |> knitr::kable(digits = 2)
 ```
 
 69% of pothole service requests are unique
@@ -120,7 +125,17 @@ pothole_monthly <- pothole_unique |>
     .groups = 'drop'
   ) |> 
   as_tsibble(index = month)
-pothole_monthly
+
+pothole_monthly |> head() |> 
+  knitr::kable(caption = 'Monthly Unique Potholes' )
+```
+
+```{r}
+pothole_monthly |> 
+  autoplot(requests_unique) +
+  labs(
+    title = 'Unique Monthly Requests',
+    y = 'Number of unique requests')
 ```
 
 ```{r}
@@ -130,13 +145,166 @@ pothole_daily <- pothole_unique |>
   as_tsibble(index = day)
 
 # any days missing
-has_gaps(pothole_daily)
+has_gaps(pothole_daily) 
 
 # gaps
 pothole_daily |>
   count_gaps() |>
   arrange(desc(.n))
 ```
+
+### Precipitation Data
+
+```{r}
+#| message: false
+# precipitation San Diego Airport data
+precipitation_airport <- read_csv('Data/data.csv', skip = 1)
+
+precipitation_airport <- precipitation_airport |> 
+  rename(
+    TAVG = `TAVG (Degrees Fahrenheit)`,
+    TMAX = `TMAX (Degrees Fahrenheit)`,
+    TMIN = `TMIN (Degrees Fahrenheit)`,
+    PRCP = `PRCP (Inches)`
+  )
+```
+
+```{r}
+# filter dates
+prc <- precipitation_airport |> 
+  as_tsibble(index = Date) |>  filter_index('2016-01-01' ~ .)
+
+has_gaps(prc)
+```
+
+```{r}
+prc |> autoplot(PRCP) +
+  labs(
+    title = 'Daily Precipitaion San Diego'
+  )
+```
+
+```{r}
+# monthly data
+monthly_prcp <- prc |> 
+  # index_by groups by time
+  index_by(Month = yearmonth(Date)) |> 
+  summarise(
+    #na.rm = TRUE ingores missing values
+    PRCP = sum(PRCP, na.rm = TRUE)
+  )
+monthly_prcp |> autoplot(PRCP) +
+  labs(
+    title = 'Monthly Precipitaion San Diego (International Airport Station)'
+  )
+```
+
+```{r}
+# monthly rainfall and pothole series joined and add last month's rainfall lag is created BEFORE splitting, so the first validation month (Nov 2025) gets October 2025's rainfall instead of NA.
+model_data <- pothole_monthly |>
+  left_join(
+    monthly_prcp |> as_tibble() |> rename(month = Month),
+    by = 'month'
+  ) |>
+  mutate(prcp_lag1 = lag(PRCP)) |>        
+  filter_index('2016 Jun' ~ '2026 Oct')   
+
+# Check: no missing rainfall values in the modeling period
+model_data |> as_tibble() |> summarise(missing_prcp = sum(is.na(PRCP)),
+                                       missing_lag  = sum(is.na(prcp_lag1)))
+```
+
+```{r}
+model_data |> head() |> 
+  knitr::kable(caption = 'Unique Requests with Precipitation Data')
+```
+
+## Data Partition
+
+```{r}
+# new partition
+# training set to fit models
+train_data_no_rain <- pothole_monthly |> 
+  filter_index(. ~ '2025 Oct')
+
+# validation set to compare models and chose the best performing model
+val_data_no_rain <- pothole_monthly |> 
+  filter_index('2025 Nov' ~ '2026 Oct')
+```
+
+```{r}
+# partition with precipitation data
+train_data <- model_data |> filter_index(. ~ '2025 Oct')            
+val_data   <- model_data |> filter_index('2025 Nov' ~ '2026 Oct')
+```
+
+# EDA
+
+## Training and Validation periods
+
+```{r}
+pothole_monthly |> 
+  autoplot(requests_unique) +
+  geom_vline(
+    xintercept = as.Date(yearmonth('2025 Nov')),
+    linetype = 'dashed', linewidth = 0.5, colour ='orange') +
+  labs(
+    title = 'Monthly Unique Pothole Requests',
+    subtitle = 'Dashed line show validation period',
+    y = 'Number of unique requests'
+  ) -> p_unique_pothole_ts
+
+ggsave('figures/unique_pothole_requests_monthly.png', plot = p_unique_pothole_ts,
+       width = 8, height = 5, dpi = 300)
+p_unique_pothole_ts
+```
+
+Monthly unique pothole requests show a slight upward trend, which may reflect increased use of the Get It Done program rather than worsening road damage.
+
+### Share of Unique Requests
+
+```{r}
+daily_requests <- pothole_monthly |> 
+  mutate(
+    days = lubridate::days_in_month(as.Date(month)),
+    unique_per_day = requests_unique / days,
+    reports_per_day = total_reports / days
+  )
+```
+
+```{r}
+daily_requests |> autoplot(reports_per_day) +
+  labs(
+    title = 'Total Pothole Requests per Day',
+    y = 'Number of total reports'
+  )
+```
+
+Average requests per day for each month.
+
+```{r}
+daily_requests |> autoplot(unique_per_day) +
+  labs(
+    title = 'Unique Pothole Requests per Day',
+    y = 'Number of unique requests'
+  )
+```
+
+Average unique requests per day for each month.
+
+```{r}
+pothole_monthly |>
+  mutate(dup_share = 1 - requests_unique / total_reports) |>
+  autoplot(dup_share) +
+  labs(title = 'Share of Pothole Reports That Are Duplicates',
+       y = 'Duplicate share', x = NULL) -> p_duplicates
+
+ggsave('figures/duplicate_requests.png', plot = p_duplicates,
+       width = 8, height = 5, dpi = 300)
+p_duplicates
+```
+
+Both the total and unique requests show recurring seasonal fluctuations, with pronounced peaks in 2017, 2019, and 2023. Unique requests show a similar pattern, but with smaller peaks, suggesting that duplicate reports increase overall reporting activity. Overall, the recurring peaks suggest a seasonal pattern in pothole reports, while unique requests provide a clearer measure of distinct reported incidents.
 
 ### Investigating the Lead Times
 
@@ -204,11 +372,6 @@ ggplot(pothole_monthly, aes(x = month, y = requests_unique)) +
 ```
 
 ```{r}
-
-library(tidyverse)
-library(lubridate)
-library(scales)
-
 # Monthly requests opened
 monthly_opened <- pothole_unique |>
   mutate(
@@ -293,7 +456,6 @@ ggplot(monthly_status_long,
 ```{r}
 
 # Calculate actual monthly outstanding backlog
-
 # Create sequence of months
 months <- seq(
   from = floor_date(
@@ -675,10 +837,6 @@ ggplot(combined_data, aes(x = Month)) +
 ```
 
 ```{r}
-
-library(ggplot2)
-library(patchwork)
-
 # Graph 1: Monthly precipitation
 g1 <- ggplot(monthly_prcp, aes(x = as.Date(Month), y = PRCP)) +
   geom_col(fill = "steelblue", alpha = 0.75) +
@@ -1028,89 +1186,7 @@ ggplot(lead_time_weekly) +
   )
 ```
 
-### Data Partitioning
-
-```{r}
-# new partition
-# training set to fit models
-train_data <- pothole_monthly |> 
-  filter_index(. ~ '2025 Oct')
-
-# validation set to compare models and chose the best performing model
-val_data <- pothole_monthly |> 
-  filter_index('2025 Nov' ~ '2026 Oct')
-```
-
-```{r}
-# tibble(
-#   set = c('Train', 'Validation', 'Test'),
-#   first = c(min(train_data$month), min(val_data$month), min(test_data$month)),
-#   last = c(max(train_data$month), max(val_data$month), max(test_data$month)),
-#   # months = c(nrow(train_data), nrow(val_data), nrow(test_data))
-# )
-```
-
-**Note:** We’re only using the training and validation sets, so we'll exclude the test set for now.
-
-```{r}
-pothole_monthly |> 
-  autoplot(requests_unique) +
-  geom_vline(
-    xintercept = as.Date(c(yearmonth('2024 Nov'), yearmonth('2025 Nov'))),
-    linetype = 'dashed', linewidth = 0.5, colour ='orange') +
-  labs(
-    title = 'Monthly Unique Pothole Requests',
-    subtitle = 'Lines show validation and test periods',
-    y = 'Number of unique requests'
-  ) -> p_unique_pothole_ts
-
-ggsave('figures/unique_pothole_requests_monthly.png', plot = p_unique_pothole_ts,
-       width = 8, height = 5, dpi = 300)
-p_unique_pothole_ts
-```
-
-Monthly unique pothole requests show a slight upward trend, which may reflect increased use of the Get It Done program rather than worsening road damage.
-
-## EDA
-
-```{r}
-daily_requests <- pothole_monthly |> 
-  mutate(
-    days = lubridate::days_in_month(as.Date(month)),
-    unique_per_day = requests_unique / days,
-    reports_per_day = total_reports / days
-  )
-```
-
-```{r}
-daily_requests |> autoplot(reports_per_day) +
-  labs(
-    title = 'Total Pothole Requests per Day',
-    y = 'Number of total reports'
-  )
-```
-
-Average requests per day for each month.
-
-```{r}
-daily_requests |> autoplot(unique_per_day) +
-  labs(
-    title = 'Unique Pothole Requests per Day',
-    y = 'Number of unique requests'
-  )
-```
-
-Average unique requests per day for each month.
-
-```{r}
-pothole_monthly |>
-  mutate(dup_share = 1 - requests_unique / total_reports) |>
-  autoplot(dup_share) +
-  labs(title = 'Share of Pothole Reports That Are Duplicates',
-       y = 'Duplicate share', x = NULL)
-```
-
-Both the total and unique requests show recurring seasonal fluctuations, with pronounced peaks in 2017, 2019, and 2023. Unique requests show a similar pattern, but with smaller peaks, suggesting that duplicate reports increase overall reporting activity. Overall, the recurring peaks suggest a seasonal pattern in pothole reports, while unique requests provide a clearer measure of distinct reported incidents.
+### Seasonal Plots
 
 ```{r}
 train_data |> 
@@ -1137,6 +1213,30 @@ p_seasonal_plot
 ```
 
 The seasonal plot shows a recurring pattern in unique pothole requests during rainy seasons. Requests generally rise in the winter months, especially from January to March, then decline toward summer. However, the timing and size of each year’s peak vary, suggesting that winter patterns are less stable than seasonal patterns in summer and early fall, when the number of requests remains consistent.
+
+```{r}
+monthly_prcp |> 
+  as_tibble() |> 
+  mutate(
+    date = as.Date(Month),
+    month_year = year(date) + if_else(month(date) >= 10, 1, 0),
+    w_month = factor(month.abb[month(date)],
+                     levels = month.abb[c(10:12, 1:9)])
+  ) |> 
+  filter(month_year >= 2017, month_year <= 2024) |>
+  ggplot(aes(x = w_month, y = PRCP,
+             colour = factor(month_year), group = month_year)) +
+  geom_line() +
+  labs(
+    title = "Seasonal plot: Precipitation",
+    colour = "month_year",
+    x = 'Month'
+  ) -> p_rain_seasonal_plot
+
+ggsave('figures/rain_seasonal_plot.png', plot = p_rain_seasonal_plot,
+       width = 8, height = 5, dpi = 300)
+p_rain_seasonal_plot
+```
 
 ### Data Transformations
 
@@ -1292,76 +1392,6 @@ train_data |>
   labs(title = "Autocorrelation: unique pothole requests (training period)")
 ```
 
-### **Precipitation San Diego**
-
-```{r}
-precipitation_airport <- read_csv('Data/data.csv', skip = 1) 
-```
-
-```{r}
-precipitation_airport <- precipitation_airport |> 
-  rename(
-    TAVG = `TAVG (Degrees Fahrenheit)`,
-    TMAX = `TMAX (Degrees Fahrenheit)`,
-    TMIN = `TMIN (Degrees Fahrenheit)`,
-    PRCP = `PRCP (Inches)`
-  )
-
-# filter dates
-
-prc <- precipitation_airport |> 
-  as_tsibble(index = Date) |>  filter_index('2016-01-01' ~ .)
-
-has_gaps(prc)
-```
-
-```{r}
-prc |> autoplot(PRCP) +
-  labs(
-    title = 'Daily Precipitaion San Diego'
-  )
-```
-
-```{r}
-# monthly data
-monthly_prcp <- prc |> 
-  # index_by groups by time
-  index_by(Month = yearmonth(Date)) |> 
-  summarise(
-    #na.rm = TRUE ingores missing values
-    PRCP = sum(PRCP, na.rm = TRUE)
-  )
-monthly_prcp |> autoplot(PRCP) +
-  labs(
-    title = 'Monthly Precipitaion San Diego (International Airport Station)'
-  )
-```
-
-```{r}
-# monthly rainfall and pothole series joined and add last month's rainfall lag is created BEFORE splitting, so the first validation month (Nov 2025) gets October 2025's rainfall instead of NA.
-model_data <- pothole_monthly |>
-  left_join(
-    monthly_prcp |> as_tibble() |> rename(month = Month),
-    by = 'month'
-  ) |>
-  mutate(prcp_lag1 = lag(PRCP)) |>        
-  filter_index('2016 Jun' ~ '2026 Oct')   
-
-# Check: no missing rainfall values in the modeling period
-model_data |> as_tibble() |> summarise(missing_prcp = sum(is.na(PRCP)),
-                                       missing_lag  = sum(is.na(prcp_lag1)))
-```
-
-```{r}
-model_data
-```
-
-```{r}
-# partition with precipitation data
-train_data <- model_data |> filter_index(. ~ '2025 Oct')            
-val_data   <- model_data |> filter_index('2025 Nov' ~ '2026 Oct')
-```
-
 # Modeling
 
 ## Final Fit
@@ -1436,7 +1466,12 @@ fc |>
   labs(title = 'Version A: validation forecasts without precipitation',
        subtitle = 'Dashed line = actual validation data',
        y = 'Unique pothole requests', x = NULL) +
-  theme(legend.position = 'none')
+  theme(legend.position = 'none') -> p_forecasts_no_prcp
+
+ggsave('figures/forecasts_no_precipitation.png', 
+       plot = p_forecasts_no_prcp,
+       width = 8, height = 5, dpi = 300)
+p_forecasts_no_prcp
 ```
 
 ```{r}
@@ -1448,7 +1483,12 @@ fc_prcp |>
   labs(title = 'Version B: validation forecasts with precipitation',
        subtitle = 'Dashed line = actual validation data',
        y = 'Unique pothole requests', x = NULL) +
-  theme(legend.position = 'none')
+  theme(legend.position = 'none')-> p_forecasts_prcp
+
+ggsave('figures/forecasts_w_precipitation.png', 
+       plot = p_forecasts_prcp,
+       width = 8, height = 5, dpi = 300)
+p_forecasts_prcp
 ```
 
 ### **Cross-Validation**
@@ -1546,7 +1586,7 @@ cv_accuracy_all |>
 
 ```{r}
 # Wet winter 12-Month Prediction using 2023
-pothole_monthly
+#pothole_monthly
 wet_prcp <- pothole_monthly |>
   as_tibble() |>
   filter(
@@ -2583,30 +2623,6 @@ p_ets_ana_log_resid
 ## ARIMA Modeling
 
 ```{r}
-data <- read.csv("Data/get_it_done_pothole_requests_datasd.csv")
-head(data)
-
-# Filter out duplicates (requests with parent ID's) and add month year column
-data <- data |> 
-  filter(is.na(service_request_parent_id)) |> 
-  mutate(Month = yearmonth(date_requested))
-
-# Check number of unique requests
-nrow(data) # went down from 180k to 125k
-
-# Aggregate into monthly intervals
-data <- data |>
-  count(Month, name = "Requests") |>
-  as_tsibble(index = Month)
-
-# check to make sure there are no months missing
-has_gaps(data)
-
-# Trim off first and last incomplete months
-data <-  data |> filter_index('Jun 2016' ~ 'Oct 2026')
-```
-
-```{r}
 # Train and validation
 train <- data |> filter_index(. ~ 'Oct 2024')
 validation <- data |> filter_index('Nov 2024' ~ 'Oct 2025')
@@ -2666,7 +2682,7 @@ Candidate ARIMA models: 1) The ACF shows annual oscillations, with the highest a
 
 ```{r}
 # Fit all candidate arima models
-arima_models <- train |> 
+arima_models <- train |>
   model( arima100 = ARIMA(Requests ~ pdq(1,0,0) + PDQ(0,0,0)), # from pacf
          arima002 = ARIMA(Requests ~ pdq(0,0,2) + PDQ(0,0,1, period=12)), # from first acf,
          seasonal002 = ARIMA(Requests ~ pdq(0,0,2) + PDQ(0,1,1, period=12)), # from 2nd acf
@@ -2674,21 +2690,21 @@ arima_models <- train |>
   )
 
 # Output shows error with seasonal arima002 so will make slight adjustment
-arima_models <- train |> 
-  model( arima100 = ARIMA(Requests ~ pdq(1,0,0) + PDQ(0,0,0)), 
-         sarima002 = ARIMA(Requests ~ pdq(0,0,2) + PDQ(0,0,1, period=12)), 
+arima_models <- train |>
+  model( arima100 = ARIMA(Requests ~ pdq(1,0,0) + PDQ(0,0,0)),
+         sarima002 = ARIMA(Requests ~ pdq(0,0,2) + PDQ(0,0,1, period=12)),
          sarima002_sd = ARIMA(Requests ~ pdq(0,0,2) + PDQ(0,1,0, period=12)), # simpler model
          autoarima = ARIMA(Requests, stepwise = FALSE, approx = FALSE) # optimize auto-selection
   )
 
 # AICc
-report(arima_models) |> 
+report(arima_models) |>
   select(.model, AICc) |>
   gt() |>
   fmt_number(decimals = 1)
 
 # Accuracy
-accuracy(arima_models) |> 
+accuracy(arima_models) |>
   select(.model, RMSE, MAE, MAPE) |>
   gt() |>
   fmt_number(decimals = 1)
@@ -2705,7 +2721,7 @@ Training Results: The auto-arima selected two non-seasonal and two seasonal AR c
 arima_models <- arima_models |>
   select(autoarima, sarima002_sd)
 
- # Residual ACF
+# Residual ACF
 arima_models |>
   augment() |>
   ACF(.innov) |>
@@ -2722,8 +2738,7 @@ arima_models |>
 # Residual Plots
 arima_models |> 
   select(sarima002_sd) |> 
-  gg_tsresiduals()
-
+  gg_tsresiduals(
 ```
 
 The Arima002010 residual ACF has a negative spike at 12, meaning it may not have captured the recurring seasonal patterns and may indicate that the residuals are not distributed with white noise. After testing this with the Ljung-Box test, the p-value is 0.1, larger than the 0.05 significance level cut-off. Therefore, we can move forward with evaluating these two models. These candidates will be evaluated against the validation set to test performance against unseen data.
@@ -2743,53 +2758,9 @@ accuracy(val_fc, validation) |>
 val_fc |> 
   autoplot(validation) +
   facet_wrap(vars(.model), scales = "free_y")
-
-
 ```
 
 Validation Results: Based on the RMSE, the Arima002 with seasonal differencing has produced the best forecast against the validation set, as it reduced the magnitude of errors best. However, the residual ACF plot suggests that the model may not have fully captured seasonal patterns. This trade-off must be taken into account. Next, transformations will be applied to test whether these can improve predictive performance.
-
-```{r}
-# Transform and re-select models if needed
-train |> 
-  features(Requests, guerrero)
-
-# Use box-cox transformation with lambda = -0.9
-train_transform <- train |>
-  mutate(bc = box_cox(Requests, -0.9))
-
-train_transform |>
-  features(bc, unitroot_nsdiffs) |>
-  bind_cols(
-    train_bc |> features(bc, unitroot_ndiffs),
-    train_bc |> features(bc, unitroot_kpss)
-  ) |>
-  gt() |>
-  fmt_number(decimals = 1)
-
-# ACF and PACF with differencing and boxcox
-train_transform |> 
-  gg_tsdisplay(difference(difference(bc, 12)), plot_type = 'partial', lag_max = 48)
-# BoxCox candidates: ARIMA(0,1,2)(0,1,1), ARIMA(2,1,0)(2,1,0), and auto
-
-# Log transform:
-train_transform <- train_bc |>
-  mutate(log = log(Requests))
-train_log |>
-  features(log, unitroot_nsdiffs) |>
-  bind_cols(
-    train_log |> features(log, unitroot_ndiffs),
-    train_log |> features(log, unitroot_kpss)
-  ) |>
-  gt() |>
-  fmt_number(decimals = 1)
-
-# PACF and ACF with log transform and seasonal diff
-train_transform |> 
-  gg_tsdisplay(difference(log, 12), plot_type = 'partial', lag_max = 48)
-
-# Log candidates: ARIMA(1,0,0)(1,1,0), ARIMA(0,0,4)(0,1,1), auto
-```
 
 ```{r}
 # Train models 
