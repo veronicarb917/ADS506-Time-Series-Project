@@ -2340,16 +2340,12 @@ fit_ets <- train_data |>
 fit_ets |>  select(ets_auto)
 ```
 
-#### Train Accuracy
-
 ```{r}
 fit_ets |> 
   glance() |> 
   select(.model, AIC, AICc, BIC) |> 
   arrange(AICc)
 ```
-
-#### Forecast Accuracy
 
 ```{r}
 fc_all <- fit_ets |>  forecast(h = 12)
@@ -2398,15 +2394,13 @@ ggsave('figures/ETS(A,N,A)_forecasts.png', plot = p_ets_ana_fc,
 p_ets_ana_fc
 ```
 
-#### **ETS(A,N,A) Interpretation**
-
 The ETS(A,N,A) model uses additive errors and additive seasonality, with no trend. This model captures the seasonal patterns in the training data fairly well. However, it tends to underestimate unusually large spikes in requests.
 
 The smoothing parameters are alpha and gamma. The alpha value (0.366) indicates that the model considers past observations while allowing the level to adjust as new data becomes available. The small gamma value (0.0001) indicates that the model expects the seasonal pattern to change very little and relies on a stable seasonal structure. The model’s AICc is 1678.17, and its RMSE is 424.24.
 
 The model’s report indicates that January is expected to have about 700 more requests above the level, while the summer months are expected to have about 300 fewer requests below. Because of the additive components, these estimates remain the same every year regardless of the level.
 
-#### **ETS(A,N,A) Residuals and ljung-box test**
+#### **Residuals and ljung-box test ETS(A,N,A)** 
 
 ```{r}
 gg_tsresiduals(fit_ets |> select(hw_add)) + 
@@ -2460,8 +2454,6 @@ ggsave('figures/ETS(M,N,M)_forecasts.png', plot = p_ets_mnm_fc,
 p_ets_mnm_fc
 ```
 
-#### **ETS(M,N,M) Interpretation**
-
 The ETS(M,N,M) model has multiplicative errors and seasonality and has no trend component. The fitted values closely match historical observations, capturing seasonal peaks and shifts in request volume.
 
 The estimated smoothing parameters provide additional insight into the model’s performance. The alpha value (0.709) indicates that the model places more weight on recent observations, allowing it to adjust more quickly to changes in request volume. Similar to the ETS(A,N,A) model, the small gamma value (0.0001) assumes a stable seasonal pattern. The model’s AICc is 1585.37, and its RMSE is 502.06.
@@ -2470,7 +2462,7 @@ The model’s seasonal indices indicate that requests increase in January, Febru
 
 Confidence intervals are narrower during low-demand months and wider during peak months because the model’s multiplicative errors scale with the level. In contrast, ETS(A,N,A) confidence intervals remain the same in summer and winter.
 
-#### **ETS(M,N,M) Residuals and ljung-box test**
+#### **Residuals and ljung-box test ETS(M,N,M)** 
 
 ```{r}
 gg_tsresiduals(fit_ets |> select(ets_mnm)) + 
@@ -2513,8 +2505,6 @@ fit_ets_log |> select(ets_log_auto)
 
 ```
 
-#### Train Accuracy on Log Counts
-
 ```{r}
 fit_ets_log |> accuracy() |> filter(.model %in% c('ets_mnm','ets_ana','ets_log_ana','ets_mnm_log'))|> 
   select(.model, RMSE, MAE, MAPE) |> 
@@ -2529,8 +2519,6 @@ fit_ets_log |> accuracy() |> filter(.model %in% c('ets_mnm','ets_ana','ets_log_a
 # forecasts are back-transformed to request counts automatically
 fc_ets_log <- fit_ets_log |> forecast(h = 12)
 ```
-
-#### Forecast Accuracy
 
 ```{r}
 # validation accuracy on the original scale
@@ -2548,7 +2536,7 @@ fc_ets_log |> filter(.model %in% c('ets_mnm','ets_ana','ets_log_ana', 'ets_mnm_l
   knitr::kable(digits = 2, caption = 'Validation Accuracy by RMSE (2025)')
 ```
 
-### **ETS(M,N,M) on log counts**
+### **Log counts ETS(M,N,M)** 
 
 ```{r}
 fit_ets_log |> select(ets_mnm_log) |> report()
@@ -2584,7 +2572,7 @@ ggsave('figures/ETS(M,N,M)_log_residuals.png', plot = p_ets_mnm_log_resid,
 p_ets_mnm_log_resid
 ```
 
-### **ETS(A,N,A) on log counts**
+### **Log counts ETS(A,N,A)** 
 
 ```{r}
 fit_ets_log |> select(ets_log_ana) |> report()
