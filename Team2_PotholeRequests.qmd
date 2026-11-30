@@ -550,10 +550,10 @@ ggplot(plot_data, aes(x = month)) +
   ) +
 
   # Requests closed
-  geom_line(
-    aes(y = requests_closed, color = "Requests Closed"),
-    linewidth = 0.8
-  ) +
+  # geom_line(
+  #   aes(y = requests_closed, color = "Requests Closed"),
+  #   linewidth = 0.8
+  # ) +
 
   # Outstanding backlog
   geom_line(
@@ -564,7 +564,7 @@ ggplot(plot_data, aes(x = month)) +
   scale_color_manual(
     values = c(
       "Requests Opened" = "royalblue",
-      "Requests Closed" = "darkorange",
+      # "Requests Closed" = "darkorange",
       "Outstanding Backlog" = "firebrick"
     )
   ) +
@@ -576,7 +576,7 @@ ggplot(plot_data, aes(x = month)) +
   ) +
 
   scale_y_continuous(
-    name = "Monthly Requests Opened / Closed",
+    name = "Monthly Requests Opened",
     sec.axis = sec_axis(
       ~ . * scale_factor,
       name = "Outstanding Backlog"
