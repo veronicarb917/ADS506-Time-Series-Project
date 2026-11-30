@@ -524,8 +524,8 @@ ggplot(pothole_backlog,
 
 ```{r}
 
-# Combine monthly requests and actual backlog
-plot_data <- pothole_monthly_status |>
+# Combine monthly lead time and actual backlog
+plot_data <- mo_lead_time |>
   left_join(
     pothole_backlog |> select(month, backlog),
     by = "month"
@@ -534,74 +534,58 @@ plot_data <- pothole_monthly_status |>
 
 # Calculate scaling factor
 scale_factor <- max(plot_data$backlog, na.rm = TRUE) /
-  max(
-    plot_data$requests_opened,
-    plot_data$requests_closed,
-    na.rm = TRUE
-  )
+  max(plot_data$avg_lead_time, na.rm = TRUE)
 
 # Create combined line graph
 ggplot(plot_data, aes(x = month)) +
-
-  # Requests opened
+  
+  # Average lead time
   geom_line(
-    aes(y = requests_opened, color = "Requests Opened"),
+    aes(y = avg_lead_time, color = "Average Lead Time"),
     linewidth = 0.8
   ) +
-
-  # Requests closed
-  # geom_line(
-  #   aes(y = requests_closed, color = "Requests Closed"),
-  #   linewidth = 0.8
-  # ) +
-
+  
   # Outstanding backlog
   geom_line(
     aes(y = backlog / scale_factor, color = "Outstanding Backlog"),
     linewidth = 0.8
   ) +
-
+  
   scale_color_manual(
     values = c(
-      "Requests Opened" = "royalblue",
-      # "Requests Closed" = "darkorange",
-      "Outstanding Backlog" = "firebrick"
+      "Average Lead Time" = "#D55E00",
+      "Outstanding Backlog" = "forestgreen"
     )
   ) +
-
+  
   # Display year marks only
   scale_x_date(
     date_breaks = "1 year",
     date_labels = "%Y"
   ) +
-
+  
   scale_y_continuous(
-    name = "Monthly Requests Opened",
+    name = "Average Lead Time",
     sec.axis = sec_axis(
       ~ . * scale_factor,
       name = "Outstanding Backlog"
     )
   ) +
-
+  
   labs(
-    title = "Pothole Requests and Outstanding Backlog Over Time",
+    title = "Average Lead Time and Outstanding Backlog Over Time",
     x = "Year",
     color = NULL
   ) +
-
-  # theme_minimal() +
-
+  
   theme(
-    plot.title = element_text(
-      # face = "bold",
-      size = 14
-    ),
+    plot.title = element_text(size = 14),
     axis.text.x = element_text(
       angle = 0,
       hjust = 0.5
     ),
-    axis.title.y.left = element_text(color = "royalblue"),
-    axis.title.y.right = element_text(color = "firebrick"),
+    axis.title.y.left = element_text(color = "#D55E00"),
+    axis.title.y.right = element_text(color = "forestgreen"),
     legend.position = "bottom"
   )
 
