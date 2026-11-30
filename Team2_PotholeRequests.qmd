@@ -546,7 +546,7 @@ ggplot(plot_data, aes(x = month)) +
   # Requests opened
   geom_line(
     aes(y = requests_opened, color = "Requests Opened"),
-    linewidth = 0.9
+    linewidth = 0.8
   ) +
 
   # Requests closed
@@ -589,11 +589,11 @@ ggplot(plot_data, aes(x = month)) +
     color = NULL
   ) +
 
-  theme_minimal() +
+  # theme_minimal() +
 
   theme(
     plot.title = element_text(
-      face = "bold",
+      # face = "bold",
       size = 14
     ),
     axis.text.x = element_text(
