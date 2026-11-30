@@ -1610,7 +1610,7 @@ avg_prcp <- pothole_monthly |>
 avg_prcp
 ```
 
-### TSLM Modeling
+## TSLM Modeling
 
 ```{r}
 # Time Series Linear Model - requests_unique
@@ -2316,7 +2316,7 @@ ggplot() +
 )
 ```
 
-### **Exponential Smoothing Modeling**
+## **Exponential Smoothing Modeling**
 
 ```{r}
 fit_ets <- train_data |> 
@@ -2400,7 +2400,7 @@ The smoothing parameters are alpha and gamma. The alpha value (0.366) indicates 
 
 The model’s report indicates that January is expected to have about 700 more requests above the level, while the summer months are expected to have about 300 fewer requests below. Because of the additive components, these estimates remain the same every year regardless of the level.
 
-#### **Residuals and ljung-box test ETS(A,N,A)** 
+#### **Residuals and ljung-box test ETS(A,N,A)**
 
 ```{r}
 gg_tsresiduals(fit_ets |> select(hw_add)) + 
@@ -2462,7 +2462,7 @@ The model’s seasonal indices indicate that requests increase in January, Febru
 
 Confidence intervals are narrower during low-demand months and wider during peak months because the model’s multiplicative errors scale with the level. In contrast, ETS(A,N,A) confidence intervals remain the same in summer and winter.
 
-#### **Residuals and ljung-box test ETS(M,N,M)** 
+#### **Residuals and ljung-box test ETS(M,N,M)**
 
 ```{r}
 gg_tsresiduals(fit_ets |> select(ets_mnm)) + 
@@ -2536,7 +2536,7 @@ fc_ets_log |> filter(.model %in% c('ets_mnm','ets_ana','ets_log_ana', 'ets_mnm_l
   knitr::kable(digits = 2, caption = 'Validation Accuracy by RMSE (2025)')
 ```
 
-### **Log counts ETS(M,N,M)** 
+### **Log counts ETS(M,N,M)**
 
 ```{r}
 fit_ets_log |> select(ets_mnm_log) |> report()
@@ -2572,7 +2572,7 @@ ggsave('figures/ETS(M,N,M)_log_residuals.png', plot = p_ets_mnm_log_resid,
 p_ets_mnm_log_resid
 ```
 
-### **Log counts ETS(A,N,A)** 
+### **Log counts ETS(A,N,A)**
 
 ```{r}
 fit_ets_log |> select(ets_log_ana) |> report()
