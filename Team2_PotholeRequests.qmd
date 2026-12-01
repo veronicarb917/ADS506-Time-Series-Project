@@ -1455,11 +1455,41 @@ scenario_fc <- bind_rows(
 last4y <- all_data |>
   filter_index('2022 Nov' ~ .)
 
+scenario_fc <- scenario_fc |>
+  mutate(
+    hilo80 = hilo(requests_unique, level = 0.80),
+    hilo95 = hilo(requests_unique, level = 0.95)
+  ) |>
+  unpack_hilo(c(hilo80, hilo95))
+scenario_fc
+
 ggplot() +
   geom_line(
     data = last4y,
     aes(x = month, y = requests_unique),
     color = "gray50"
+  ) +
+  # 95% prediction interval (wider)
+  geom_ribbon(
+    data = scenario_fc,
+    aes(
+      x = month,
+      ymin = hilo95_lower,
+      ymax = hilo95_upper
+    ),
+    fill = "skyblue",
+    alpha = 0.2
+  ) +
+  # 80% prediction interval (narrower)
+  geom_ribbon(
+    data = scenario_fc,
+    aes(
+      x = month,
+      ymin = hilo80_lower,
+      ymax = hilo80_upper
+    ),
+    fill = "steelblue",
+    alpha = 0.3
   ) +
   geom_line(
     data = scenario_fc,
