@@ -1569,18 +1569,13 @@ cv_accuracy_all |>
 ## **Final Forecasts (with Precipitation)**
 
 ```{r}
-<<<<<<< HEAD
+
 all_data <- bind_rows(train_data, val_data) |>
   arrange(month) |>
   as_tsibble(index = month)
 
 # Wet winter: December 2022–March 2023
 wet_winter_history <- all_data |>
-=======
-# Wet winter 12-Month Prediction using 2023
-#pothole_monthly
-wet_prcp <- pothole_monthly |>
->>>>>>> 9df93246dd5a822ad172b3304b4db0bc7d683624
   as_tibble() |>
   filter(
     month >= yearmonth("2022 Dec"),
