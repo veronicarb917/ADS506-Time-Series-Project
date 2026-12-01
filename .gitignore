@@ -1,6 +1,16 @@
-.Rproj.user
+# rstudio
+*.Rproj
+.Rproj.user/
 .Rhistory
 .RData
+
 .Ruserdata
 .DS_Store
 .positai
+
+# Quarto
+.quarto/
+*_files/
+*.html
+*.tex
+*.log
