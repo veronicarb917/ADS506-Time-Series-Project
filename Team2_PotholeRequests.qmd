@@ -1526,12 +1526,15 @@ cv_accuracy_all |>
 
 ```
 
-## **Final Forecast (Non-Precipitation)**
+## **Final Forecasts (with Precipitation)**
 
 ```{r}
-# Wet winter 12-Month Prediction using 2023
-pothole_monthly
-wet_prcp <- pothole_monthly |>
+all_data <- bind_rows(train_data, val_data) |>
+  arrange(month) |>
+  as_tsibble(index = month)
+
+# Wet winter: December 2022–March 2023
+wet_winter_history <- all_data |>
   as_tibble() |>
   filter(
     month >= yearmonth("2022 Dec"),
@@ -1540,10 +1543,8 @@ wet_prcp <- pothole_monthly |>
   mutate(calendar_month = lubridate::month(month)) |>
   select(calendar_month, wet_PRCP = PRCP)
 
-
-# Average Rainfall 12-Month Prediction
-# Historical monthly precipitation averages (all data)
-avg_prcp <- pothole_monthly |>
+# Average monthly rainfall across all available data
+avg_prcp <- all_data |>
   as_tibble() |>
   mutate(calendar_month = lubridate::month(month)) |>
   group_by(calendar_month) |>
@@ -1551,7 +1552,177 @@ avg_prcp <- pothole_monthly |>
     PRCP = mean(PRCP, na.rm = TRUE),
     .groups = "drop"
   )
-avg_prcp
+
+future_months <- tibble(
+  month = seq(
+    yearmonth("2026 Nov"),
+    by = 1,
+    length.out = 12
+  )
+) |>
+  mutate(calendar_month = lubridate::month(month))
+
+# Average rainfall scenario dataset (future)
+avg_scenario <- future_months |>
+  left_join(avg_prcp, by = "calendar_month") |>
+  mutate(
+    prcp_lag1 = lag(
+      PRCP,
+      default = dplyr::last(all_data$PRCP)
+    )
+  ) |>
+  select(month, PRCP, prcp_lag1) |>
+  as_tsibble(index = month)
+
+# Wet winter scenario dataset (future)
+wet_scenario <- future_months |>
+  left_join(avg_prcp, by = "calendar_month") |>
+  left_join(wet_winter_history, by = "calendar_month") |>
+  mutate(
+    PRCP = if_else(
+      calendar_month %in% c(1, 2, 3, 12),
+      wet_PRCP,
+      PRCP
+    ),
+    prcp_lag1 = lag(
+      PRCP,
+      default = dplyr::last(all_data$PRCP)
+    )
+  ) |>
+  select(month, PRCP, prcp_lag1) |>
+  as_tsibble(index = month)
+
+# Fit final model on all data
+prcp_final <- all_data |>
+  model(
+    tslm_prcp = TSLM(requests_unique ~ PRCP + trend() + season())
+  )
+
+# Forecast Using Wet winter Scenario
+wet_fc <- prcp_final |>
+  forecast(new_data = wet_scenario)
+
+# Forecast using Average Rainfall Scenario
+avg_fc <- prcp_final |>
+  forecast(new_data = avg_scenario)
+
+# Plot forecast against historical data 
+fc_prcp <- bind_rows(wet_fc, val_data) |>
+  arrange(month) |>
+  as_tsibble(index = month)
+
+scenario_fc <- bind_rows(
+  wet_fc |> 
+    as_tibble() |>
+    mutate(Scenario = "Wet Winter"),
+  avg_fc |> 
+    as_tibble() |>
+    mutate(Scenario = "Average Rainfall")
+)
+
+last4y <- all_data |>
+  filter_index('2022 Nov' ~ .)
+
+ggplot() +
+  geom_line(
+    data = last4y,
+    aes(x = month, y = requests_unique),
+    color = "gray50"
+  ) +
+  geom_line(
+    data = scenario_fc,
+    aes(x = month, y = .mean),
+    linewidth = 1
+  ) +
+  facet_wrap(~Scenario) +
+  labs(
+    title = "Historical and Forecasted Pothole Requests",
+    subtitle = "November 2026 – October 2027",
+    x = "Month",
+    y = "Monthly Pothole Requests"
+  ) +
+  theme_minimal() +
+theme(
+  strip.background = element_rect(
+    fill = "lightblue",
+    color = "gray50",
+    linewidth = 0.5
+  ),
+  strip.text = element_text(
+    face = "bold",
+    size = 12,
+    color = "black"
+  )
+)
+```
+
+```{r}
+# Compare TSLM Precipitation vs. No Precipitation Performance
+tslm_comp <- train_data |>
+  model(
+    tslm_prcp = TSLM(requests_unique ~ PRCP + trend() + season()),
+    tslm_np = TSLM(requests_unique ~ trend() + season())
+  )
+
+fc_comp <- tslm_comp |>
+  forecast(new_data = val_data)
+
+autoplot(fc_comp, val_data) +
+  facet_wrap(vars(.model), scales = "free_y") + 
+  labs(title = "TSLM No Precipitation vs. With Precipitation")
+
+```
+
+### Final Forecast (No Precipitation)
+
+```{r}
+# Compare Validation Results between SNAIVE and TSLM
+final_np <- train_data |>
+  model(
+    tslm = TSLM(requests_unique ~ trend() + season()),
+    snaive = SNAIVE(requests_unique)
+  )
+np_fc <- final_np |>
+  forecast(h = 12)
+
+# Baseline Accuracy Comparison
+accuracy(np_fc, val_data) |>
+  select(.model, RMSE, MAPE, MAE, MASE) |>
+  arrange(RMSE) |>
+  gt() |>
+  fmt_number(decimals = 1) |>
+  tab_header("Final Model vs. Baseline Accuracy")
+
+# Prediction Plot
+val_fc |> 
+  autoplot(validation) +
+  facet_wrap(vars(.model), scales = "free_y")
+
+```
+
+```{r}
+# Plot Prediction Intervals
+np_fc |>
+  autoplot(recent) +
+  autolayer(val_data, requests_unique, colour = 'black') +
+  facet_wrap(~.model, ncol = 1) +
+  labs(title = 'TSLM vs. Baseline Prediction Performance',
+       y = 'Unique pothole requests', x = NULL) +
+  theme(legend.position = 'none')
+
+```
+
+```{r}
+# Re-fit for final forecast
+final_fit <- all_data |>
+  model(
+    tslm = TSLM(requests_unique ~ trend() + season())
+  )
+final_fc <- final_fit |>
+  forecast(h = "1 year")
+final_fc |>
+  autoplot(last4y) +
+  labs(title = 'Nov 2026 - Oct 2027 Forecast')
 ```
 
 ### TSLM Modeling
