@@ -1815,7 +1815,7 @@ req_tslm <- train_data %>%
 
 # assessing the model fits
 glance(req_tslm) |>
-  filter(.model %in% c("auto_tslm", "tr_tslm", "sea_tslm", "auto_tslm_p", "tr_tslm_p","tr_tslm_p", "sea_tslm_p", "tslm_p")) |>
+  filter(.model %in% c("auto_tslm", "tr_tslm", "sea_tslm", "tslm", "auto_tslm_p", "tr_tslm_p","tr_tslm_p", "sea_tslm_p", "tslm_p")) |>
   select(.model, r_squared, adj_r_squared, AIC, AICc, BIC) |>
   arrange(AIC) |>
   mutate(
@@ -1859,7 +1859,7 @@ train_data %>%
 # OpenAI. (2026). ChatGPT (GPT-6) [Large language model]. https://chatgpt.com/
 ```
 
-These models served as a baseline, and the TSLM model including precipitation, trend and seasonality outperformed all of the other models. However, the model selection statistics were not optimal (R-squared = 0.68). Therefore, it could be advantageous to create more complex models that can capture the data more accurately. An important observation is that including the precipitation data in the model leads to improvements in the accuracy measurements. Therefore, precipitation will be included in the subsequent TSLM models.
+These models served as a baseline, and the TSLM model including precipitation, trend and seasonality outperformed all of the other models (RMSE = 300). However, the model selection statistics were not optimal (R-squared = 0.68). Therefore, it could be advantageous to create more complex models that can capture the data more accurately. An important observation is that including the precipitation data in the model leads to improvements in the accuracy measurements. Therefore, precipitation will be included in the subsequent TSLM models. In the case where precipitation is not included in forecasting data, the tslm model will also be iterated on, because, of the non-precipitation models, it exhibited the highest R-squared value (0.546) and the lowest RMSE (360).
 
 ```{r}
 # Adding transformations and Fourier Terms
@@ -2130,7 +2130,7 @@ knitr::kable(
 # OpenAI. (2026). ChatGPT (GPT-6) [Large language model]. https://chatgpt.com/
 ```
 
-The cross-validation reinforced that the basic TSLM models, with and without precipitation data, exhibited the best accuracy.
+The cross-validation reinforced that the basic TSLM models, with and without precipitation data, exhibited the best accuracy. Therefore, the tslm and tslm_p models were selected for the final fit.
 
 ```{r}
 # Forecasting validation data with a subset of models
