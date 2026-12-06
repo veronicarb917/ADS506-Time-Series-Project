@@ -655,10 +655,10 @@ ggplot(
   ) +
 
   labs(
-    title = "Monthly Average Pothole Repair Time by Year",
-    subtitle = "Comparing seasonal patterns in repair times",
+    title = "Monthly Average Pothole Lead Time by Year",
+    subtitle = "Comparing seasonal patterns in lead times",
     x = "Month",
-    y = "Average Repair Time (Days)",
+    y = "Average Lead Time (Days)",
     color = "Year"
   ) +
   
