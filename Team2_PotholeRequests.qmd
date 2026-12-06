@@ -367,89 +367,101 @@ ggplot() +
     axis.text.y.right = element_text(color = "#D55E00")
   )
 
-ggplot(pothole_monthly, aes(x = month, y = requests_unique)) +
-  geom_line()
 ```
 
 ```{r}
-# Monthly requests opened
-monthly_opened <- pothole_unique |>
-  mutate(
-    date_requested = as.Date(date_requested),
-    month = floor_date(date_requested, unit = "month")
-  ) |>
-  group_by(month) |>
-  summarise(
-    requests_opened = n(),
-    .groups = "drop"
-  )
+# Decomposition of Request Lead Times
 
-# Monthly requests closed
-monthly_closed <- pothole_unique |>
-  filter(!is.na(date_closed)) |>
-  mutate(
-    date_closed = as.Date(date_closed),
-    month = floor_date(date_closed, unit = "month")
-  ) |>
-  group_by(month) |>
-  summarise(
-    requests_closed = n(),
-    .groups = "drop"
-  )
+mo_lead_time_ts <- mo_lead_time |>
+  mutate(month = yearmonth(month)) |>
+  as_tsibble(index = month)
 
-# Combine monthly opened and closed requests
-pothole_monthly_status <- full_join(
-  monthly_opened,
-  monthly_closed,
-  by = "month"
-) |>
-  mutate(
-    requests_opened = replace_na(requests_opened, 0),
-    requests_closed = replace_na(requests_closed, 0)
-  ) |>
-  arrange(month)
+mo_lead_time_stl <- mo_lead_time_ts |>
+  model(STL(avg_lead_time ~ season(window = "periodic")))
+lead_decomp <- components(mo_lead_time_stl)
+autoplot(lead_decomp)
 
-# Reshape for plotting
-monthly_status_long <- pothole_monthly_status |>
-  pivot_longer(
-    cols = c(requests_opened, requests_closed),
-    names_to = "request_type",
-    values_to = "requests"
-  )
+```
 
-# Plot
-ggplot(monthly_status_long,
-       aes(x = month, y = requests,
-           color = request_type)) +
-
-  geom_line(linewidth = 0.8) +
-
-  scale_color_manual(
-    values = c(
-      "requests_opened" = "royalblue",
-      "requests_closed" = "darkorange"
-    ),
-    labels = c(
-      "Requests Opened",
-      "Requests Closed"
-    )
-  ) +
-
-  scale_x_date(date_labels = "%b %Y") +
-
-  labs(
-    title = "Monthly Pothole Requests Opened vs. Closed",
-    x = "Month/Year",
-    y = "Number of Requests",
-    color = NULL
-  ) +
-
-  theme_minimal() +
-  theme(
-    plot.title = element_text(face = "bold"),
-    axis.text.x = element_text(angle = 45, hjust = 1),
-    legend.position = "bottom"
-  )
+```{r}
+# # Monthly requests opened
+# monthly_opened <- pothole_unique |>
+#   mutate(
+#     date_requested = as.Date(date_requested),
+#     month = floor_date(date_requested, unit = "month")
+#   ) |>
+#   group_by(month) |>
+#   summarise(
+#     requests_opened = n(),
+#     .groups = "drop"
+#   )
+# 
+# # Monthly requests closed
+# monthly_closed <- pothole_unique |>
+#   filter(!is.na(date_closed)) |>
+#   mutate(
+#     date_closed = as.Date(date_closed),
+#     month = floor_date(date_closed, unit = "month")
+#   ) |>
+#   group_by(month) |>
+#   summarise(
+#     requests_closed = n(),
+#     .groups = "drop"
+#   )
+# 
+# # Combine monthly opened and closed requests
+# pothole_monthly_status <- full_join(
+#   monthly_opened,
+#   monthly_closed,
+#   by = "month"
+# ) |>
+#   mutate(
+#     requests_opened = replace_na(requests_opened, 0),
+#     requests_closed = replace_na(requests_closed, 0)
+#   ) |>
+#   arrange(month)
+# 
+# # Reshape for plotting
+# monthly_status_long <- pothole_monthly_status |>
+#   pivot_longer(
+#     cols = c(requests_opened, requests_closed),
+#     names_to = "request_type",
+#     values_to = "requests"
+#   )
+# 
+# # Plot
+# ggplot(monthly_status_long,
+#        aes(x = month, y = requests,
+#            color = request_type)) +
+# 
+#   geom_line(linewidth = 0.8) +
+# 
+#   scale_color_manual(
+#     values = c(
+#       "requests_opened" = "royalblue",
+#       "requests_closed" = "darkorange"
+#     ),
+#     labels = c(
+#       "Requests Opened",
+#       "Requests Closed"
+#     )
+#   ) +
+# 
+#   scale_x_date(date_labels = "%b %Y") +
+# 
+#   labs(
+#     title = "Monthly Pothole Requests Opened vs. Closed",
+#     x = "Month/Year",
+#     y = "Number of Requests",
+#     color = NULL
+#   ) +
+# 
+#   theme_minimal() +
+#   theme(
+#     plot.title = element_text(face = "bold"),
+#     axis.text.x = element_text(angle = 45, hjust = 1),
+#     legend.position = "bottom"
+#   )
 
 ```
 
@@ -519,6 +531,20 @@ ggplot(pothole_backlog,
     axis.text.x = element_text(angle = 0, hjust = 0.5)
   )
 
+
+```
+
+```{r}
+# Decomposition of Request Lead Times
+
+mo_backlog_ts <- pothole_backlog |>
+  mutate(month = yearmonth(month)) |>
+  as_tsibble(index = month)
+
+mo_backlog_stl <- mo_backlog_ts |>
+  model(STL(backlog ~ season(window = "periodic")))
+backlog_decomp <- components(mo_backlog_stl)
+autoplot(backlog_decomp)
 
 ```
 
@@ -723,101 +749,101 @@ ggplot(
 ```
 
 ```{r}
-# Combine precipitation, requests, and lead time
-combined_data <- monthly_prcp |>
-  left_join(
-    pothole_monthly |>
-      select(month, requests_unique),
-    by = c("Month" = "month")
-  ) |>
-  left_join(
-    mo_lead_time |>
-      select(month, avg_lead_time),
-    by = c("Month" = "month")
-  ) |>
-  arrange(Month)
-
-# Scale requests and lead time to precipitation range
-prcp_max <- max(combined_data$PRCP, na.rm = TRUE)
-
-requests_max <- max(
-  combined_data$requests_unique,
-  na.rm = TRUE
-)
-
-lead_max <- max(
-  combined_data$avg_lead_time,
-  na.rm = TRUE
-)
-
-request_scale <- prcp_max / requests_max
-lead_scale <- prcp_max / lead_max
-ggplot(combined_data, aes(x = Month)) +
-
-  # Precipitation bars
-  geom_col(
-    aes(y = PRCP, fill = "Precipitation"),
-    alpha = 0.5,
-    width = 25
-  ) +
-
-  # Requests opened line
-  geom_line(
-    aes(
-      y = requests_unique * request_scale,
-      color = "Requests Opened"
-    ),
-    linewidth = 1
-  ) +
-
-  # Average lead time line
-  geom_line(
-    aes(
-      y = avg_lead_time * lead_scale,
-      color = "Average Lead Time"
-    ),
-    linewidth = 1
-  ) +
-
-  scale_y_continuous(
-    name = "Precipitation (inches)",
-    sec.axis = sec_axis(
-      ~ .,
-      name = "Scaled Values for Requests and Lead Time"
-    )
-  ) +
-
-  scale_color_manual(
-    values = c(
-      "Requests Opened" = "darkgreen",
-      "Average Lead Time" = "firebrick"
-    )
-  ) +
-
-  scale_fill_manual(
-    values = c("Precipitation" = "steelblue")
-  ) +
-
-  scale_x_date(
-    date_breaks = "1 year",
-    date_labels = "%Y"
-  ) +
-
-  labs(
-    title = "Precipitation, Pothole Requests, and Repair Time",
-    subtitle = "Monthly trends over time",
-    x = "Year",
-    color = NULL,
-    fill = NULL
-  ) +
-
-  theme_minimal() +
-
-  theme(
-    plot.title = element_text(face = "bold", size = 14),
-    axis.text.x = element_text(angle = 0),
-    legend.position = "bottom"
-  )
+# # Combine precipitation, requests, and lead time
+# combined_data <- monthly_prcp |>
+#   left_join(
+#     pothole_monthly |>
+#       select(month, requests_unique),
+#     by = c("Month" = "month")
+#   ) |>
+#   left_join(
+#     mo_lead_time |>
+#       select(month, avg_lead_time),
+#     by = c("Month" = "month")
+#   ) |>
+#   arrange(Month)
+# 
+# # Scale requests and lead time to precipitation range
+# prcp_max <- max(combined_data$PRCP, na.rm = TRUE)
+# 
+# requests_max <- max(
+#   combined_data$requests_unique,
+#   na.rm = TRUE
+# )
+# 
+# lead_max <- max(
+#   combined_data$avg_lead_time,
+#   na.rm = TRUE
+# )
+# 
+# request_scale <- prcp_max / requests_max
+# lead_scale <- prcp_max / lead_max
+# ggplot(combined_data, aes(x = Month)) +
+# 
+#   # Precipitation bars
+#   geom_col(
+#     aes(y = PRCP, fill = "Precipitation"),
+#     alpha = 0.5,
+#     width = 25
+#   ) +
+# 
+#   # Requests opened line
+#   geom_line(
+#     aes(
+#       y = requests_unique * request_scale,
+#       color = "Requests Opened"
+#     ),
+#     linewidth = 1
+#   ) +
+# 
+#   # Average lead time line
+#   geom_line(
+#     aes(
+#       y = avg_lead_time * lead_scale,
+#       color = "Average Lead Time"
+#     ),
+#     linewidth = 1
+#   ) +
+# 
+#   scale_y_continuous(
+#     name = "Precipitation (inches)",
+#     sec.axis = sec_axis(
+#       ~ .,
+#       name = "Scaled Values for Requests and Lead Time"
+#     )
+#   ) +
+# 
+#   scale_color_manual(
+#     values = c(
+#       "Requests Opened" = "darkgreen",
+#       "Average Lead Time" = "firebrick"
+#     )
+#   ) +
+# 
+#   scale_fill_manual(
+#     values = c("Precipitation" = "steelblue")
+#   ) +
+# 
+#   scale_x_date(
+#     date_breaks = "1 year",
+#     date_labels = "%Y"
+#   ) +
+# 
+#   labs(
+#     title = "Precipitation, Pothole Requests, and Repair Time",
+#     subtitle = "Monthly trends over time",
+#     x = "Year",
+#     color = NULL,
+#     fill = NULL
+#   ) +
+# 
+#   theme_minimal() +
+# 
+#   theme(
+#     plot.title = element_text(face = "bold", size = 14),
+#     axis.text.x = element_text(angle = 0),
+#     legend.position = "bottom"
+#   )
 ```
 
 ```{r}
@@ -882,113 +908,113 @@ g3 <- ggplot(mo_lead_time,
 
 ```{r}
 
-# Join monthly request volume and lead time
-combined_data <- pothole_monthly |>
-  left_join(mo_lead_time, by = "month")
-
-# Calculate scaling factor
-scale_factor <- max(
-  combined_data$avg_lead_time,
-  na.rm = TRUE
-) / max(
-  combined_data$requests_unique,
-  na.rm = TRUE
-)
-
-# Plot
-ggplot(combined_data, aes(x = month)) +
-
-  geom_col(
-    aes(y = requests_unique),
-    fill = "steelblue",
-    alpha = 0.65
-  ) +
-
-  geom_line(
-    aes(y = avg_lead_time / scale_factor),
-    color = "firebrick",
-    linewidth = 1.2
-  ) +
-
-  scale_y_continuous(
-    name = "Monthly Requests",
-    sec.axis = sec_axis(
-      ~ . * scale_factor,
-      name = "Average Repair Time (Days)"
-    )
-  ) +
-
-  labs(
-    title = "Monthly Pothole Requests and Average Repair Time",
-    x = "Month/Year"
-  ) +
-
-  theme_minimal() +
-  theme(
-    plot.title = element_text(face = "bold"),
-    axis.text.x = element_text(angle = 45, hjust = 1)
-  )
+# # Join monthly request volume and lead time
+# combined_data <- pothole_monthly |>
+#   left_join(mo_lead_time, by = "month")
+# 
+# # Calculate scaling factor
+# scale_factor <- max(
+#   combined_data$avg_lead_time,
+#   na.rm = TRUE
+# ) / max(
+#   combined_data$requests_unique,
+#   na.rm = TRUE
+# )
+# 
+# # Plot
+# ggplot(combined_data, aes(x = month)) +
+# 
+#   geom_col(
+#     aes(y = requests_unique),
+#     fill = "steelblue",
+#     alpha = 0.65
+#   ) +
+# 
+#   geom_line(
+#     aes(y = avg_lead_time / scale_factor),
+#     color = "firebrick",
+#     linewidth = 1.2
+#   ) +
+# 
+#   scale_y_continuous(
+#     name = "Monthly Requests",
+#     sec.axis = sec_axis(
+#       ~ . * scale_factor,
+#       name = "Average Repair Time (Days)"
+#     )
+#   ) +
+# 
+#   labs(
+#     title = "Monthly Pothole Requests and Average Repair Time",
+#     x = "Month/Year"
+#   ) +
+# 
+#   theme_minimal() +
+#   theme(
+#     plot.title = element_text(face = "bold"),
+#     axis.text.x = element_text(angle = 45, hjust = 1)
+#   )
 
 ```
 
 ```{r}
 
-# Join monthly requests and precipitation
-combined_data2 <- monthly_prcp |>
-  left_join(
-    pothole_monthly |>
-      select(month, requests_unique),
-    by = c("Month" = "month")
-  ) |>
-  arrange(Month)
-
-# Calculate scaling factor
-scale_factor <- max(combined_data2$requests_unique, na.rm = TRUE) /
-  max(combined_data2$PRCP, na.rm = TRUE)
-
-# Plot
-ggplot(combined_data2, aes(x = Month)) +
-
-  # Precipitation bars
-  geom_col(
-    aes(y = PRCP),
-    fill = "steelblue",
-    alpha = 0.65,
-    width = 25
-  ) +
-
-  # Requests opened line
-  geom_line(
-    aes(y = requests_unique / scale_factor),
-    color = "firebrick",
-    linewidth = 1.2
-  ) +
-
-  scale_y_continuous(
-    name = "Precipitation (PRCP)",
-    limits = c(0, 5.5),
-    sec.axis = sec_axis(
-      ~ . * scale_factor,
-      name = "Requests Opened"
-    )
-  ) +
-
-  scale_x_yearmonth(
-    date_breaks = "1 year",
-    date_labels = "%Y"
-  ) +
-
-  labs(
-    title = "Monthly Precipitation and Pothole Requests",
-    x = "Year"
-  ) +
-
-  theme_minimal() +
-
-  theme(
-    plot.title = element_text(face = "bold"),
-    axis.text.x = element_text(angle = 45, hjust = 1)
-  )
+# # Join monthly requests and precipitation
+# combined_data2 <- monthly_prcp |>
+#   left_join(
+#     pothole_monthly |>
+#       select(month, requests_unique),
+#     by = c("Month" = "month")
+#   ) |>
+#   arrange(Month)
+# 
+# # Calculate scaling factor
+# scale_factor <- max(combined_data2$requests_unique, na.rm = TRUE) /
+#   max(combined_data2$PRCP, na.rm = TRUE)
+# 
+# # Plot
+# ggplot(combined_data2, aes(x = Month)) +
+# 
+#   # Precipitation bars
+#   geom_col(
+#     aes(y = PRCP),
+#     fill = "steelblue",
+#     alpha = 0.65,
+#     width = 25
+#   ) +
+# 
+#   # Requests opened line
+#   geom_line(
+#     aes(y = requests_unique / scale_factor),
+#     color = "firebrick",
+#     linewidth = 1.2
+#   ) +
+# 
+#   scale_y_continuous(
+#     name = "Precipitation (PRCP)",
+#     limits = c(0, 5.5),
+#     sec.axis = sec_axis(
+#       ~ . * scale_factor,
+#       name = "Requests Opened"
+#     )
+#   ) +
+# 
+#   scale_x_yearmonth(
+#     date_breaks = "1 year",
+#     date_labels = "%Y"
+#   ) +
+# 
+#   labs(
+#     title = "Monthly Precipitation and Pothole Requests",
+#     x = "Year"
+#   ) +
+# 
+#   theme_minimal() +
+# 
+#   theme(
+#     plot.title = element_text(face = "bold"),
+#     axis.text.x = element_text(angle = 45, hjust = 1)
+#   )
 ```
 
 ### Weekly lead time
@@ -1828,6 +1854,9 @@ train_data %>%
     y = "Number of Requests"
   ) +
   theme_minimal()
+
+# ChatGPT (GPT-6) was used to help me organize the models included in each table.
+# OpenAI. (2026). ChatGPT (GPT-6) [Large language model]. https://chatgpt.com/
 ```
 
 These models served as a baseline, and the TSLM model including precipitation, trend and seasonality outperformed all of the other models. However, the model selection statistics were not optimal (R-squared = 0.68). Therefore, it could be advantageous to create more complex models that can capture the data more accurately. An important observation is that including the precipitation data in the model leads to improvements in the accuracy measurements. Therefore, precipitation will be included in the subsequent TSLM models.
@@ -1876,7 +1905,7 @@ req_transform |>
 
 ```
 
-A visual inspection of the transformed data and residual plots suggested a slight preference for the Box-Cox Transformation over the Logarithmic Transformation.
+A visual inspection of the transformed data and residual plots suggested a slight preference for the Box-Cox Transformation over the Logarithmic Transformation. The ACF plots suggest that the autocorrelation is similar across all three scenarios. Additionally, the distribution of the values center around zero. Therefore, the innovation residuals were the tie-breaker, and the BoxCox Transformation reduced the variability in the data to the greatest extent.
 
 ```{r}
 # New TSLM models with Box-Cox Transformation and Fourier Terms
@@ -1959,7 +1988,7 @@ ggplot() +
 Visually, the models appear to perform similarly. However, the model selection and accuracy statistics help to tease apart the details. The R-squared (0.716) and AIC values (-1699) show that the highest-ranking Box-Cox transformed model with k = 2 Fourier terms would be the better selection than the lowest-ranking baseline TSLM models (R-squared = 0.685 and 0.546, AIC = 1319 and 1358). However, the accuracy measurements tell a different story. The accuracy rankings show that the baseline TSLM models outperform all other models (RMSE = 300 and 360) and the Box-Cox transformed model with k = 2 Fourier terms exhibits the worst accuracy (RMSE = 475).
 
 ```{r}
-# set up cross-validation method
+# Set up cross-validation method
 
 # Set the final eligible CV origin
 cv_cutoff <- max(train_data$month) - 12
@@ -1993,9 +2022,6 @@ cv_tslm_models <- cv_tslm |>
                    PRCP + trend() +
                    fourier(period = 12, K = 5))
   )
-
-# cv_fc <- cv_tslm_models |>
-#   forecast(h = 12)
 
 # future PRCP data for each cv window
 cv_new_data <- cv_tslm |>
@@ -2031,14 +2057,6 @@ cv_new_data |>
 cv_fc <- cv_tslm_models |>
   forecast(new_data = cv_new_data)
 
-# cv_new_data |>
-#   group_by(.id) |>
-#   summarise(
-#     n = n(),
-#     missing_prcp = sum(is.na(PRCP)),
-#     .groups = "drop"
-#   )
-
 # check forecast output
 cv_fc |>
   as_tibble() |>
@@ -2048,17 +2066,6 @@ cv_fc |>
     missing = sum(is.na(.mean)),
     .groups = "drop"
   )
-
-#glance(cv_tslm_models)
-
-# cv_median <- cv_tslm_models |>
-#   forecast(h = 12) |>
-#   mutate(.median = quantile(requests_unique, 0.5)) |>
-#   as_tibble()
-
-# names(as_tibble(cv_fc))
-# 
-# head(as_tibble(cv_fc))
 
 # Extract median forecasts
 cv_median <- cv_fc |>
@@ -2103,22 +2110,6 @@ cv_accuracy <- cv_median |>
     .groups = "drop"
   )
 
-# cv_accuracy <- cv_median |>
-#   select(.model, .id, month, .median) |>
-#   left_join(
-#     train_data |>
-#       as_tibble() |>
-#       select(month, requests_unique),
-#     by = "month"
-#   ) |>
-#   group_by(.model, .id) |>
-#   summarise(
-#     RMSE = sqrt(mean((requests_unique - .median)^2)),
-#     MAE = mean(abs(requests_unique - .median)),
-#     MAPE = mean(abs((requests_unique - .median) / requests_unique)) * 100,
-#     .groups = "drop"
-#   )
-
 cv_accuracy_summary <- cv_accuracy |>
   group_by(.model) |>
   summarise(
@@ -2134,6 +2125,9 @@ knitr::kable(
   digits = 0,
   caption = "Rolling-Origin Cross-Validation Accuracy"
 )
+
+# ChatGPT (GPT-6) helped me to create cv_new_data and write out the calculations for the accuracy metrics. 
+# OpenAI. (2026). ChatGPT (GPT-6) [Large language model]. https://chatgpt.com/
 ```
 
 The cross-validation reinforced that the basic TSLM models, with and without precipitation data, exhibited the best accuracy.
@@ -2160,17 +2154,9 @@ val_new_data <- val_data |>
 tslm_final_fc <- tslm_final |>
   forecast(new_data = val_new_data)
 
-# tslm_final_fc <- tslm_final |>
-#   forecast(h = 12)
-
-# tslm_final_fc_med <- tslm_final_fc |>
-#   mutate(
-#     median_forecast = quantile(requests_unique, 0.5)
-#   )
-
 tslm_final_fc_med <- tslm_final_fc |>
   mutate(
-    median_forecast = quantile(requests_unique, 0.5)
+    median_forecast = median(requests_unique)
   ) |>
   hilo(level = c(80, 95)) |>
   unpack_hilo(c(`80%`, `95%`))
@@ -2206,271 +2192,445 @@ knitr::kable(
   digits = 2,
   caption = "Final TSLM Validation Accuracy"
 )
+
+# ChatGPT (GPT-6) helped me to create val_new_data and write out the calculations for the accuracy metrics. 
+# OpenAI. (2026). ChatGPT (GPT-6) [Large language model]. https://chatgpt.com/
 ```
+
+```{r}
+# # Plot forecasted values, fitted values, training data and validation data
+# 
+# # names(as_tibble(tslm_final_fits))
+# 
+# # Extract fitted values
+# tslm_final_fits <- tslm_final |>
+#   augment() |>
+#   mutate(
+#     fitted_original = if_else(
+#       .model == "bc_f2",
+#       inv_box_cox(.fitted, lambda),
+#       .fitted
+#     )
+#   )
+# 
+# # Create plotting datasets (exclude bc_f2)
+# plot_fits <- tslm_final_fits |>
+#   as_tibble() |>
+#   dplyr::filter(.model %in% c("tslm", "tslm_p"))
+# 
+# plot_fc <- tslm_final_fc_med |>
+#   as_tibble() |>
+#   dplyr::filter(.model %in% c("tslm", "tslm_p"))
+# 
+# # Plot
+# ggplot() +
+#   # 95% prediction intervals
+#   geom_ribbon(
+#     data = plot_fc, #tslm_final_fc_med |> as_tibble() |> dplyr::filter(.model != "bc_f2"),
+#     aes(
+#       x = month,
+#      ymin = `95%_lower`,
+#      ymax = `95%_upper`,
+#      fill = .model
+#    ),
+#     alpha = 0.12,
+#     inherit.aes = FALSE
+#   ) +
+# 
+#   # 80% prediction intervals
+#   geom_ribbon(
+#    data = plot_fc,
+#     aes(
+#       x = month,
+#       ymin = `80%_lower`,
+#       ymax = `80%_upper`,
+#      fill = .model
+#     ),
+#    alpha = 0.22,
+#    inherit.aes = FALSE
+#   ) +
+#   
+#   # Training data
+#   geom_line(
+#     data = train_data |> as_tibble(),
+#     aes(x = month, y = requests_unique, colour = "Training data"),
+#     linewidth = 0.8
+#   ) +
+# 
+#   # Fitted values for both models
+#   geom_line(
+#     data = plot_fits,
+#     aes(
+#       x = month,
+#       y = .fitted,
+#       colour = paste0(.model, " fitted")
+#     ),
+#     linewidth = 0.8
+#   ) +
+# 
+#   # Validation data
+#   geom_line(
+#     data = val_data |> as_tibble(),
+#     aes(x = month, y = requests_unique, colour = "Validation data"),
+#     linewidth = 0.8
+#   ) +
+# 
+#   # Forecasts
+#   geom_line(
+#     data = plot_fc,
+#     aes(
+#       x = month,
+#       y = median_forecast,
+#       colour = paste0(.model, " forecast")
+#     ),
+#     linewidth = 0.9,
+#     linetype = "dashed"
+#   ) +
+# 
+#   scale_colour_manual(
+#   breaks = c(
+#     "Training data",
+#     "Validation data",
+#     "tslm fitted",
+#     "tslm forecast",
+#     "tslm_p fitted",
+#     "tslm_p forecast"
+#     # "bc_f2 fitted",
+#     # "bc_f2 forecast"
+#   ),
+#   values = c(
+#     "Training data" = "#404040",
+#     "Validation data" = "#000000",
+#     "tslm fitted" = "#0072B2",
+#     "tslm forecast" = "#0072B2",
+#     "tslm_p fitted" = "#CC79A7",
+#     "tslm_p forecast" = "#CC79A7"
+#     # "bc_f2 fitted" = "#D55E00",
+#     # "bc_f2 forecast" = "#D55E00"
+#   )
+# ) +
+#   
+#   scale_fill_manual(
+#   values = c(
+#     "tslm" = "#0072B2",
+#     "tslm_p" = "#CC79A7"
+#   )
+# ) +
+# 
+#   # Labels
+#   labs(
+#     title = "Final TSLM Model Comparison",
+#     subtitle = "Baseline TSLM vs TSLM with Precipitation",
+#     x = "Month",
+#     y = "Unique Requests",
+#     colour = NULL
+#   ) +
+# 
+#   # Theme
+#   theme_minimal() +
+#   theme(
+#   legend.position = "bottom",
+#   legend.box = "vertical",
+#   legend.text = element_text(size = 9),
+#   plot.title = element_text(face = "bold")
+# )
+```
+
+```{r}
+# # Plot forecasted values, fitted values, training data and validation data
+# 
+# # Extract fitted values
+# tslm_final_fits <- tslm_final |>
+#   augment() |>
+#   mutate(
+#     fitted_original = inv_box_cox(.fitted, lambda)
+#   )
+# 
+# # Plot
+# ggplot() +
+#   # 95% prediction intervals
+#   geom_ribbon(
+#     data = tslm_final_fc_med |> filter(.model == "tslm") |> as_tibble(),
+#     aes(
+#       x = month,
+#      ymin = `95%_lower`,
+#      ymax = `95%_upper`,
+#      fill = .model
+#    ),
+#    alpha = 0.12,
+#     inherit.aes = FALSE
+#   ) +
+# 
+#   # 80% prediction intervals
+#   geom_ribbon(
+#    data = tslm_final_fc_med |> as_tibble(),
+#     aes(
+#       x = month,
+#       ymin = `80%_lower`,
+#       ymax = `80%_upper`,
+#      fill = .model
+#     ),
+#    alpha = 0.22,
+#    inherit.aes = FALSE
+#   ) +
+#   
+#   # Training data
+#   geom_line(
+#     data = train_data |> as_tibble(),
+#     aes(x = month, y = requests_unique, colour = "Training data"),
+#     linewidth = 0.8
+#   ) +
+# 
+#   # Fitted values for both models
+#   geom_line(
+#     data = tslm_final_fits |> as_tibble(),
+#     aes(
+#       x = month,
+#       y = .fitted,
+#       colour = paste0(.model, " fitted")
+#     ),
+#     linewidth = 0.8
+#   ) +
+# 
+#   # Validation data
+#   geom_line(
+#     data = val_data |> as_tibble(),
+#     aes(x = month, y = requests_unique, colour = "Validation data"),
+#     linewidth = 0.8
+#   ) +
+# 
+#   # Forecasts for both models
+#   geom_line(
+#     data = tslm_final_fc_med |> as_tibble(),
+#     aes(
+#       x = month,
+#       y = median_forecast,
+#       colour = paste0(.model, " forecast")
+#     ),
+#     linewidth = 0.9,
+#     linetype = "dashed"
+#   ) +
+# 
+#   scale_colour_manual(
+#   breaks = c(
+#     "Training data",
+#     "Validation data",
+#     "tslm fitted",
+#     "tslm forecast",
+#     "tslm_p fitted",
+#     "tslm_p forecast",
+#     "bc_f2 fitted",
+#     "bc_f2 forecast"
+#   ),
+#   values = c(
+#     "Training data" = "#404040",
+#     "Validation data" = "#000000",
+#     "tslm fitted" = "#0072B2",
+#     "tslm forecast" = "#0072B2",
+#     "tslm_p fitted" = "#CC79A7",
+#     "tslm_p forecast" = "#CC79A7",
+#     "bc_f2 fitted" = "#D55E00",
+#     "bc_f2 forecast" = "#D55E00"
+#   )
+# ) +
+#   
+#   scale_fill_manual(
+#   values = c(
+#     "tslm" = "#0072B2",
+#     "tslm_p" = "#CC79A7",
+#     "bc_f2" = "#D55E00"
+#   )
+# ) +
+# 
+#   # Labels
+#   labs(
+#     title = "Final TSLM Model Comparison",
+#     subtitle = "Baseline TSLM vs Box-Cox Fourier K = 2",
+#     x = "Month",
+#     y = "Unique Requests",
+#     colour = NULL
+#   ) +
+# 
+#   # Theme
+#   theme_minimal() +
+#   theme(
+#   legend.position = "bottom",
+#   legend.box = "vertical",
+#   legend.text = element_text(size = 9),
+#   plot.title = element_text(face = "bold")
+# )
+```
+
 
 ```{r}
 # Plot forecasted values, fitted values, training data and validation data
 
-# names(as_tibble(tslm_final_fits))
-
-# Extract fitted values
 tslm_final_fits <- tslm_final |>
   augment() |>
   mutate(
     fitted_original = if_else(
-      .model == "bc_f2",
+      .model %in% c("bc_f2", "bc_f2_p"),
       inv_box_cox(.fitted, lambda),
       .fitted
     )
-  )
+  ) |>
+  filter(month >= yearmonth("2023 Jan"))
 
-# Create plotting datasets (exclude bc_f2)
-plot_fits <- tslm_final_fits |>
-  as_tibble() |>
-  dplyr::filter(.model %in% c("tslm", "tslm_p"))
+tslm_plot_model <- function(model_name, model_colour, model_title) {
 
-plot_fc <- tslm_final_fc_med |>
-  as_tibble() |>
-  dplyr::filter(.model %in% c("tslm", "tslm_p"))
+  # Filter forecast data
+  forecast_data <- tslm_final_fc_med |>
+    filter(.model == model_name) |>
+    as_tibble()
 
-# Plot
-ggplot() +
-  # 95% prediction intervals
-  geom_ribbon(
-    data = plot_fc, #tslm_final_fc_med |> as_tibble() |> dplyr::filter(.model != "bc_f2"),
-    aes(
-      x = month,
-     ymin = `95%_lower`,
-     ymax = `95%_upper`,
-     fill = .model
-   ),
-    alpha = 0.12,
-    inherit.aes = FALSE
-  ) +
+  # Filter fitted values
+  fitted_data <- tslm_final_fits |>
+    filter(.model == model_name) |>
+    as_tibble()
 
-  # 80% prediction intervals
-  geom_ribbon(
-   data = plot_fc,
-    aes(
-      x = month,
-      ymin = `80%_lower`,
-      ymax = `80%_upper`,
-     fill = .model
-    ),
-   alpha = 0.22,
-   inherit.aes = FALSE
-  ) +
-  
-  # Training data
-  geom_line(
-    data = train_data |> as_tibble(),
-    aes(x = month, y = requests_unique, colour = "Training data"),
-    linewidth = 0.8
-  ) +
+  # Filter training data (January 2025 onwards)
+  training_data <- train_data |>
+    filter(month >= yearmonth("2023 Jan")) |>
+    as_tibble()
 
-  # Fitted values for both models
-  geom_line(
-    data = plot_fits,
-    aes(
-      x = month,
-      y = .fitted,
-      colour = paste0(.model, " fitted")
-    ),
-    linewidth = 0.8
-  ) +
+  ggplot() +
 
-  # Validation data
-  geom_line(
-    data = val_data |> as_tibble(),
-    aes(x = month, y = requests_unique, colour = "Validation data"),
-    linewidth = 0.8
-  ) +
+    # 95% prediction interval
+    geom_ribbon(
+      data = forecast_data,
+      aes(
+        x = month,
+        ymin = `95%_lower`,
+        ymax = `95%_upper`
+      ),
+      fill = model_colour,
+      alpha = 0.12
+    ) +
 
-  # Forecasts
-  geom_line(
-    data = plot_fc,
-    aes(
-      x = month,
-      y = median_forecast,
-      colour = paste0(.model, " forecast")
-    ),
-    linewidth = 0.9,
-    linetype = "dashed"
-  ) +
+    # 80% prediction interval
+    geom_ribbon(
+      data = forecast_data,
+      aes(
+        x = month,
+        ymin = `80%_lower`,
+        ymax = `80%_upper`
+      ),
+      fill = model_colour,
+      alpha = 0.22
+    ) +
 
-  scale_colour_manual(
-  breaks = c(
-    "Training data",
-    "Validation data",
-    "tslm fitted",
-    "tslm forecast",
-    "tslm_p fitted",
-    "tslm_p forecast"
-    # "bc_f2 fitted",
-    # "bc_f2 forecast"
-  ),
-  values = c(
-    "Training data" = "#404040",
-    "Validation data" = "#000000",
-    "tslm fitted" = "#0072B2",
-    "tslm forecast" = "#0072B2",
-    "tslm_p fitted" = "#CC79A7",
-    "tslm_p forecast" = "#CC79A7"
-    # "bc_f2 fitted" = "#D55E00",
-    # "bc_f2 forecast" = "#D55E00"
-  )
-) +
-  
-  scale_fill_manual(
-  values = c(
-    "tslm" = "#0072B2",
-    "tslm_p" = "#CC79A7"
-  )
-) +
+    # Training data (2023 onwards)
+    geom_line(
+      data = training_data,
+      aes(
+        x = month,
+        y = requests_unique,
+        colour = "Training data"
+      ),
+      linewidth = 0.8
+    ) +
 
-  # Labels
-  labs(
-    title = "Final TSLM Model Comparison",
-    subtitle = "Baseline TSLM vs TSLM with Precipitation",
-    x = "Month",
-    y = "Unique Requests",
-    colour = NULL
-  ) +
+    # Fitted values
+    geom_line(
+      data = fitted_data,
+      aes(
+        x = month,
+        y = fitted_original,
+        colour = "Fitted values"
+      ),
+      linewidth = 0.8
+    ) +
 
-  # Theme
-  theme_minimal() +
-  theme(
-  legend.position = "bottom",
-  legend.box = "vertical",
-  legend.text = element_text(size = 9),
-  plot.title = element_text(face = "bold")
+    # Validation data
+    geom_line(
+      data = val_data |> as_tibble(),
+      aes(
+        x = month,
+        y = requests_unique,
+        colour = "Validation data"
+      ),
+      linewidth = 0.8
+    ) +
+    
+    # Red vertical line marking start of validation period
+    geom_vline(
+      xintercept = min(val_data$month),
+      colour = "red",
+      linetype = "dashed",
+      linewidth = 0.8
+    ) +
+
+    # Forecasted values
+    geom_line(
+      data = forecast_data,
+      aes(
+        x = month,
+        y = median_forecast,
+        colour = "Forecast"
+      ),
+      linewidth = 0.9,
+      linetype = "dashed"
+    ) +
+
+    # Colours
+    scale_colour_manual(
+      values = c(
+        "Training data" = "#404040",
+        "Validation data" = "#000000",
+        "Fitted values" = model_colour,
+        "Forecast" = model_colour
+      )
+    ) +
+
+    # Labels
+    labs(
+      title = model_title,
+      subtitle = "Training, fitted and validation values with forecast intervals",
+      x = "Month",
+      y = "Unique Requests",
+      colour = NULL
+    ) +
+
+    # Theme
+    theme_minimal() +
+    theme(
+      legend.position = "bottom",
+      legend.box = "vertical",
+      legend.text = element_text(size = 9),
+      plot.title = element_text(face = "bold")
+    )
+}
+
+# Plot 1: Baseline TSLM
+p_tslm <- tslm_plot_model(
+  model_name = "tslm",
+  model_colour = "#0072B2",
+  model_title = "Baseline TSLM Model"
 )
-```
 
-```{r}
-# Plot forecasted values, fitted values, training data and validation data
-
-# Extract fitted values
-tslm_final_fits <- tslm_final |>
-  augment() |>
-  mutate(
-    fitted_original = inv_box_cox(.fitted, lambda)
-  )
-
-# Plot
-ggplot() +
-  # 95% prediction intervals
-  geom_ribbon(
-    data = tslm_final_fc_med |> filter(.model == "tslm") |> as_tibble(),
-    aes(
-      x = month,
-     ymin = `95%_lower`,
-     ymax = `95%_upper`,
-     fill = .model
-   ),
-   alpha = 0.12,
-    inherit.aes = FALSE
-  ) +
-
-  # 80% prediction intervals
-  geom_ribbon(
-   data = tslm_final_fc_med |> as_tibble(),
-    aes(
-      x = month,
-      ymin = `80%_lower`,
-      ymax = `80%_upper`,
-     fill = .model
-    ),
-   alpha = 0.22,
-   inherit.aes = FALSE
-  ) +
-  
-  # Training data
-  geom_line(
-    data = train_data |> as_tibble(),
-    aes(x = month, y = requests_unique, colour = "Training data"),
-    linewidth = 0.8
-  ) +
-
-  # Fitted values for both models
-  geom_line(
-    data = tslm_final_fits |> as_tibble(),
-    aes(
-      x = month,
-      y = .fitted,
-      colour = paste0(.model, " fitted")
-    ),
-    linewidth = 0.8
-  ) +
-
-  # Validation data
-  geom_line(
-    data = val_data |> as_tibble(),
-    aes(x = month, y = requests_unique, colour = "Validation data"),
-    linewidth = 0.8
-  ) +
-
-  # Forecasts for both models
-  geom_line(
-    data = tslm_final_fc_med |> as_tibble(),
-    aes(
-      x = month,
-      y = median_forecast,
-      colour = paste0(.model, " forecast")
-    ),
-    linewidth = 0.9,
-    linetype = "dashed"
-  ) +
-
-  scale_colour_manual(
-  breaks = c(
-    "Training data",
-    "Validation data",
-    "tslm fitted",
-    "tslm forecast",
-    "tslm_p fitted",
-    "tslm_p forecast",
-    "bc_f2 fitted",
-    "bc_f2 forecast"
-  ),
-  values = c(
-    "Training data" = "#404040",
-    "Validation data" = "#000000",
-    "tslm fitted" = "#0072B2",
-    "tslm forecast" = "#0072B2",
-    "tslm_p fitted" = "#CC79A7",
-    "tslm_p forecast" = "#CC79A7",
-    "bc_f2 fitted" = "#D55E00",
-    "bc_f2 forecast" = "#D55E00"
-  )
-) +
-  
-  scale_fill_manual(
-  values = c(
-    "tslm" = "#0072B2",
-    "tslm_p" = "#CC79A7",
-    "bc_f2" = "#D55E00"
-  )
-) +
-
-  # Labels
-  labs(
-    title = "Final TSLM Model Comparison",
-    subtitle = "Baseline TSLM vs Box-Cox Fourier K = 2",
-    x = "Month",
-    y = "Unique Requests",
-    colour = NULL
-  ) +
-
-  # Theme
-  theme_minimal() +
-  theme(
-  legend.position = "bottom",
-  legend.box = "vertical",
-  legend.text = element_text(size = 9),
-  plot.title = element_text(face = "bold")
+# Plot 2: TSLM with Precipitation Variable
+p_tslm_p <- tslm_plot_model(
+  model_name = "tslm_p",
+  model_colour = "#CC79A7",
+  model_title = "TSLM with Precipitation Variable"
 )
+
+# Plot 3: Box-Cox Fourier K = 2
+p_bc_f2 <- tslm_plot_model(
+  model_name = "bc_f2",
+  model_colour = "#D55E00",
+  model_title = "Box-Cox Fourier Model (K = 2)"
+)
+
+# Display plots
+p_tslm
+p_tslm_p
+p_bc_f2
+
+# ChatGPT (GPT-6) was used to adapt the code to create individual plots for each model.
+# OpenAI. (2026). ChatGPT (GPT-6) [Large language model]. https://chatgpt.com/
 ```
+The prediction intervals shown on the plots are consistent with the accuracy metrics demonstrating that the basic tslm and tslm_p models generate dramatically more accuracate forecasts than the BoxCox-transformed model. The prediction interval is slightly smaller with the tslm model with the precipitation variable, suggesting that the inclusion of precipitation data leads to greater accuracy.
 
 ## **Exponential Smoothing Modeling**
 
