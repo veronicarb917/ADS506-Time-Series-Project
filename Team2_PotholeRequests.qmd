@@ -208,7 +208,7 @@ monthly_prcp |> autoplot(PRCP) +
 ```
 
 ```{r}
-# monthly rainfall and pothole series joined and add last month's rainfall lag is created BEFORE splitting, so the first validation month (Nov 2025) gets October 2025's rainfall instead of NA.
+# monthly rainfall and pothole series joined and add last month's rainfall lag is created BEFORE splitting, so the first validation month (Nov 2025) gets  October 2025's rainfall instead of NA.
 model_data <- pothole_monthly |>
   left_join(
     monthly_prcp |> as_tibble() |> rename(month = Month),
@@ -304,7 +304,7 @@ Average unique requests per day for each month.
 pothole_monthly |>
   mutate(dup_share = 1 - requests_unique / total_reports) |>
   autoplot(dup_share) +
-  labs(title = 'Share of Pothole Reports That Are Duplicates',
+  labs(title = 'Share of Duplicate Pothole Reports',
        y = 'Duplicate share', x = NULL) -> p_duplicates
 
 ggsave('figures/duplicate_requests.png', plot = p_duplicates,
@@ -836,7 +836,7 @@ ggsave('figures/additive_decomposition_(training).png', plot = p_add_decomp,
 p_add_decomp
 ```
 
-#### **Additive decomposition** 
+#### **Additive decomposition**
 
 The remainder in the additive decomposition shows that remainder values stay close to 0 in summer, and some winter remainder values exceed 1000 requests. This means errors are extremely large during winter and almost nonexistent in summer. For instance, a positive peak of 1000 means there were 1000 more requests than expected based on the trend and season, while negative dips indicate fewer pothole requests. Overall, this suggests winters are harder to predict than summers.
 
@@ -854,7 +854,7 @@ ggsave('figures/multiplicative_decomposition_(training).png', plot = p_mult_deco
 p_mult_decomp
 ```
 
-#### **Multiplicative decomposition** 
+#### **Multiplicative decomposition**
 
 The remainder in the multiplicative decomposition is distributed more evenly across the summer and winter months than in the additive decomposition. In multiplicative decomposition, if the remainder is close to 1, actual requests match the expected value. Peaks of about 1.5 indicate 50% more requests than expected, and values of 0.8 indicate that actual requests were about 20% lower than expected. The multiplicative decomposition seems to fit monthly pothole requests slightly better because seasonal fluctuations are more similar in size across summer and winter months, indicating that variations are proportional to the level. This finding suggests that an ETS model with multiplicative components may fit the data better and produce more accurate forecasts.
 
@@ -884,7 +884,7 @@ train_data |>
 
 ```{r}
 outliers_decomp <- train_data |> 
-  model(STL(requests_unique ~ season(period=1), robust=TRUE)) |> 
+  model(STL(requests_unique ~ season(period=12), robust=TRUE)) |> 
   components()
 
 # unusual observations
@@ -922,6 +922,8 @@ train_data |>
   )
 ```
 
+### Autocorrelations
+
 ```{r}
 # Lag plots: each panel plots this month's value against the value
 # k months earlier (lags 1 to 12). Points close to the diagonal line
@@ -930,16 +932,20 @@ train_data |>
   gg_lag(requests_unique, geom = "point", lags = 1:12) +
   labs(title = "Lag plots: unique pothole requests (training period)",
        x = "Value k months earlier", y = "Current value")
-
 ```
 
 ```{r}
 # the correlation between the series and its own past values, for lags up three years
 # bars outside the dashed blue lines are larger than you'd expect from pure noise
-train_data |>
+autocorrelations <- train_data |>
   ACF(requests_unique, lag_max = 36) |>
   autoplot() +
-  labs(title = "Autocorrelation: unique pothole requests (training period)")
+  labs(
+    title = "Autocorrelation: unique pothole requests (training period)") 
+
+ggsave('figures/autocorrelations.png', plot = autocorrelations,
+       width = 8, height = 5, dpi = 300)
+autocorrelations
 ```
 
 # Modeling
@@ -1046,6 +1052,54 @@ gtsave(
 ```
 
 Although the ensemble model with precipitation achieved the best validation accuracy by RMSE (140.05) across all evaluation metrics, it was not selected as the final forecasting model because it did not produce prediction intervals. Forecast uncertainty matters for resource allocation because it lets decision-makers anticipate variability in service demand rather than relying solely on point forecasts, especially during winter surges. Therefore, the TSLM with precipitation is the best-performing model based on its lower validation RMSE (184.18), as RMSE penalizes larger forecasting errors that can have significant operational consequences. Furthermore, TSLM's interpretability offers an additional advantage, and balances forecasting accuracy and uncertainty.
+
+```{r}
+fit |>
+  augment() |>
+  ggplot(aes(x = month, y = .innov)) +
+  geom_line() +
+  geom_point(size = 1) +
+  geom_hline(
+    yintercept = 0,
+    linetype = 'dashed',
+    colour = 'red'
+  ) +
+  facet_wrap(
+    vars(.model),
+    ncol = 1,
+    scales = 'free_y'
+  ) +
+  labs(
+    title = 'No precipitation innovation residuals comparison',
+    subtitle = 'Training period',
+    y = 'Innovation residuals',
+    x = NULL
+  ) 
+```
+
+```{r}
+fit_prcp |> 
+  augment() |>
+  ggplot(aes(x = month, y = .innov)) +
+  geom_line() +
+  geom_point(size = 1) +
+  geom_hline(
+    yintercept = 0,
+    linetype = 'dashed',
+    colour = 'red'
+  ) +
+  facet_wrap(
+    vars(.model),
+    ncol = 1,
+    scales = 'free_y'
+  ) +
+  labs(
+    title = 'Precipitation innovation residuals comparison',
+    subtitle = 'Training period',
+    y = 'Innovation residuals',
+    x = NULL
+  ) 
+```
 
 ### Validation Winkler Scorer Score
 
@@ -1177,13 +1231,8 @@ cv_all <- train_data |>
   filter(.id %in% 1:4) |>
   model(
     # Non-precipitation models
-    ets_mnm_log = ETS(
-      log(requests_unique) ~ error("M") +
-        trend("N") + season("M")
-    ),
-    #ets_mna
-    ets_mna = ETS(requests_unique ~
-                    error("M") + trend("N") + season("A")),
+    ets_mna = ETS(
+      requests_unique ~ error("M") + trend("N") + season("A")),
     tslm = TSLM(requests_unique ~ trend() + season()),
     arima_bc = ARIMA(box_cox(requests_unique, -0.4)),
     naive = NAIVE(requests_unique),
@@ -1198,7 +1247,7 @@ cv_all <- train_data |>
   ) |>
   mutate(
     ensemble_prcp = (tslm_p + arima_prcp) / 2,
-    ensemble_np = (ets_mnm_log + tslm + arima_bc) / 3
+    ensemble_np = (ets_mna + tslm + arima_bc) / 3
   )
 
 # Forecast precipitation models
@@ -1208,7 +1257,7 @@ cv_fc_prcp <- cv_all |>
 
 # Forecast non-precipitation models
 cv_fc_np <- cv_all |>
-  select(ets_mnm_log, ets_mna, tslm, arima_bc, naive, snaive) |>
+  select(ets_mna, tslm, arima_bc, naive, snaive) |>
   forecast(h = "1 year")
 
 # Precipitation Cross Validation Accuracy
@@ -2188,8 +2237,10 @@ fc_ets |>
   )
 ```
 
+The original-scale ETS(M,N,A) achieved the lowest validation RMSE (215.17), MAE (151.86), and MASE (0.45). The results suggest that additive rather than multiplicative seasonality may better capture seasonal fluctuations, since the seasonal variation remains generally constant across the series. However, error variability appears proportional to the number of requests, making multiplicative errors more appropriate (Hyndman, R. J., & Athanasopoulos, G., 2021). The logarithmic transformation did not yield additional improvement, and none of the log-transformed models outperformed the leading original-scale specifications. Overall, ETS(M,N,A) is the strongest model based on its validation performance.
+
 ```{r}
-ets_candidates <- c("ets_ana", "ets_mna", "ets_mnm")
+ets_candidates <- c('ets_ana', 'ets_mna', 'ets_mnm') 
 
 fit_ets |>
   select(all_of(ets_candidates)) |>
@@ -2204,6 +2255,8 @@ fit_ets |>
     caption = 'ETS smoothing parameters'
   )
 ```
+
+ETS(M,N,A) has a significantly lower alpha value (α = 0.04911) than ETS(A,N,A) and ETS(M,N,M), indicating that the model places more weight on historical observations, resulting in a more stable level, which may explain its better performance. In contrast, all three models show gamma values close to zero, which indicates that seasonal patterns remain relatively stable over time (Hyndman, R. J., & Athanasopoulos, G., 2021).
 
 ```{r}
 #  fitted values against actual training observations
@@ -2225,15 +2278,16 @@ fit_ets |>
 
 p_ets_fitted
 
-# Save the combined figure
 ggsave(
   'figures/ETS_fitted_comparison.png', 
   plot = p_ets_fitted,
   width = 8, height = 5, dpi = 300)
 ```
 
+All three models capture the recurring annual seasonal pattern but underestimate unusually large winter peaks. ETS(M,N,A) fits more consistent seasonal peaks, while ETS(M,N,M) shows more variation in peak sizes. These findings suggest that the three models do not adequately capture extreme seasonal demand surges and support investigating precipitation as an external predictor.
+
 ```{r}
-# Compare 12-month validation forecasts
+# 12-month validation forecasts
 fc_ets |>
   filter(.model %in% ets_candidates) |>
   autoplot(
@@ -2248,7 +2302,7 @@ fc_ets |>
   facet_wrap(vars(.model), ncol = 1) +
   labs(
     title = 'ETS validation forecast comparison',
-    subtitle = 'Red line represents observed validation data',
+    subtitle = 'Black line shows actual requests',
     y = 'unique requests',
     x = NULL
   ) +
@@ -2256,13 +2310,144 @@ fc_ets |>
 
 p_ets_fc
 
-# Save the combined figure
 ggsave(
   'figures/ETS_forecast_comparison.png',
   plot = p_ets_fc,
   width = 8, height = 5, dpi = 300)
+```
+
+The validation forecasts differ in both point forecasts and prediction intervals. ETS(A,N,A) captures the overall seasonal pattern, but its prediction intervals extend below zero, which is unrealistic for pothole requests. ETS(M,N,M) accounts for the seasonal variation but significantly overestimates the winter demand.
+
+In contrast, ETS(M,N,A) provides better point forecasts and prediction intervals because its additive seasonal components do not amplify winter demand, while its multiplicative error produces wider intervals during high-demand months and narrower ones during low-demand months.
+
+```{r}
+#  innovation residuals across the models
+fit_ets |>
+  select(all_of(ets_candidates)) |>
+  augment() |>
+  ggplot(aes(x = month, y = .innov)) +
+  geom_line() +
+  geom_point(size = 1) +
+  geom_hline(
+    yintercept = 0,
+    linetype = 'dashed',
+    colour = 'red'
+  ) +
+  facet_wrap(
+    vars(.model),
+    ncol = 1,
+    scales = 'free_y'
+  ) +
+  labs(
+    title = 'ETS innovation residuals comparison',
+    subtitle = 'Training period',
+    y = 'Innovation residuals',
+    x = NULL
+  ) -> p_ets_innov
+
+p_ets_innov
+
+ggsave(
+  'figures/ETS_innovation_comparison.png',plot = p_ets_innov,
+  width = 8, height = 5, dpi = 300)
 
 ```
+
+The innovation residuals indicate that none of the ETS models adequately account for the changes in request volume. Although ETS(M,N,A) has the lowest validation RMSE, its innovation residuals contain several positive and negative spikes, suggesting it may not be the best model, as a pattern still persists. ETS(A,N,A) shows significant residual variability during periods of high demand, and ETS(M,N,M) appears to adjust more quickly to these changes.
+
+```{r}
+#  autocorrelation in the innovation residuals
+fit_ets |>
+  select(all_of(ets_candidates)) |>
+  augment() |>
+  ACF(.innov, lag_max = 36) |>
+  autoplot() +
+  facet_wrap(vars(.model), ncol = 1) +
+  labs(
+    title = 'ETS innovation residual autocorrelation',
+    subtitle = 'Training period',
+    x = 'Lag (months)',
+    y = 'ACF' 
+  ) -> p_ets_acf
+
+p_ets_acf
+
+ggsave(
+  'figures/ETS_ACF_comparison.png',
+  plot = p_ets_acf,
+  width = 8, height = 5, dpi = 300)
+
+```
+
+ETS(A,N,A) and ETS(M,N,M) do not show significant autocorrelations. In contrast, ETS(M,N,A) shows autocorrelations at multiple lags, indicating that errors remain correlated with one another.
+
+```{r}
+fit_ets |>
+  select(all_of(ets_candidates)) |>
+  augment() |>
+  features(
+    .innov,
+    ljung_box,
+    lag = 24
+  ) |>
+  knitr::kable(
+    digits = 4,
+    caption = 'ETS Ljung–Box test results' 
+  )
+```
+
+The Ljung-Box test does not provide sufficient evidence to reject the null hypothesis for ETS(M,N,M) and ETS(A,N,A). However, the test indicates that autocorrelations remain in ETS (M,N,A) and provides sufficient evidence to reject the null hypothesis that the residuals are white noise (p \< 0.0001).
+
+```{r}
+# ETS models for cross-validation
+ets_models <- function(ts) {
+  ts |>
+    model(
+      ets_mna = ETS(
+        requests_unique ~ error('M') + trend('N') + season('A')),
+      
+      ets_ana = ETS(
+        requests_unique ~ error('A') + trend('N') + season('A')),
+      
+      ets_mnm = ETS(
+        requests_unique ~ error('M') + trend('N') + season('M')),
+      )
+} 
+
+# Cross validation
+fit_ets <- train_data |>
+  ets_models()
+
+cv_data <- train_data |>
+  stretch_tsibble(.init = 12 * 5, .step = 12)
+
+# folds with a complete 12-month evaluation period
+cv_data_ets <- cv_data |>
+  group_by(.id) |>
+  filter(max(month) <= max(train_data$month) - 12) |>
+  ungroup()
+
+cv_fit_ets <- cv_data_ets |>
+  ets_models()
+
+cv_fc_ets <- forecast(cv_fit_ets, h = 12)
+
+```
+
+```{r}
+# cross-validation accuracy on the original scale
+cv_fc_ets |>
+  accuracy(train_data) |>
+  select(.model, RMSE, MAE, MASE, MAPE) |>
+  arrange(RMSE) |>
+  knitr::kable(
+    digits = 2,
+    caption = 'ETS cross-validated accuracy by RMSE',
+    col.names = c('Model', 'RMSE', 'MAE', 'MASE', 'MAPE')
+  ) 
+```
+
+Time-series cross-validation was performed on the three best-performing ETS models. ETS(M,N,A) achieved the lowest RMSE (468.03), followed closely by ETS(A,N,A) (474.09). These results align with the validation performance, suggesting that additive seasonality provides more reliable forecasts across historical periods.
 
 ```{r}
 fc_ets |> 
