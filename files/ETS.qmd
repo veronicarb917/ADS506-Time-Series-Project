@@ -1,0 +1,784 @@
+---
+title: "ETS"
+format: typst
+editor: visual
+---
+
+# ETS Models
+
+```{r}
+#| message: false
+#| warning: false
+library(readr)
+library(tidyverse) 
+library(fpp3)  
+```
+
+```{r}
+pothole <- read_csv('Data/get_it_done_pothole_requests_datasd.csv')
+pothole |> 
+  select(date_requested, date_closed, zipcode, sap_notification_number) |>
+  glimpse()
+```
+
+```{r}
+# duplicate requests store the id of the original "parent" request in 'service_request_parent_id' 
+# is.na checks for distinct potholes requests that returns true if NA in 'service_request_parent_id' 
+pothole_unique <- pothole |> 
+  mutate(is_unique = is.na(service_request_parent_id))
+
+# orignal vs duplicates 
+pothole_unique |> 
+  count(is_unique) |> 
+  mutate(share = n/sum(n))
+```
+
+```{r}
+pothole_monthly <- pothole_unique |> 
+  # data to month 
+  mutate(month = yearmonth(date_requested)) |> 
+  # complete months only
+  filter(month >= yearmonth('2016 Jun'),
+         month <= yearmonth('2026 Oct')) |>
+  group_by(month) |> 
+  summarise(
+    requests_unique = sum(is_unique), # distinct requests
+    total_reports = n(),              # all requests including duplicates
+    .groups = 'drop'
+  ) |> 
+  as_tsibble(index = month)
+pothole_monthly
+```
+
+## Data Partition
+
+```{r}
+# training set to fit models
+train_data <- pothole_monthly |> 
+  filter_index(. ~ '2024 Oct')
+
+# validation set to compare models and chose the best performing model
+val_data <- pothole_monthly |> 
+  filter_index('2024 Nov' ~ '2025 Oct')
+
+# test set for final evaluation 
+test_data <- pothole_monthly |> 
+  filter_index('2025 Nov' ~ .)
+```
+
+## Modeling
+
+### Exponential Smoothing
+
+```{r}
+# Exponential smoothing: ETS no trend and no seasonality only additive error
+fit_ses <- train_data |>
+  model(
+    ses = ETS(requests_unique ~ error("A") + trend("N") + season("N"))
+  )
+report(fit_ses)
+```
+
+```{r}
+# comparison of fitted values with actual values
+augment(fit_ses) |> 
+  ggplot(aes(x = month)) +
+  geom_line(aes(y = requests_unique, colour = 'Actual')) +
+  geom_line(aes(y = .fitted, colour = 'SES fitted')) +
+  labs(title = 'SES fitted values vs. actual (training)',
+       y= 'Number of unique requests')
+```
+
+```{r}
+# forecast 12 months
+fc_ses <- fit_ses |> forecast(h = 12)
+
+fc_ses |> 
+  autoplot(train_data |> filter_index('2021 Nov' ~ .)) +
+  autolayer(val_data, requests_unique, colour = 'red') +
+  labs(title = 'SES forecasts vs. Actual Validation Data',
+       y = 'Number of unique requests')
+```
+
+```{r}
+accuracy(fc_ses, pothole_monthly)
+```
+
+### Multiplicative ETS
+
+```{r}
+#  ETS Multiplicative Method: Multiplicative error and season, with no Trend
+fit_mn <- train_data |>
+  model(
+    ETS_mnm = ETS(requests_unique ~ error("M") + trend("N") + season("M"))
+  )
+report(fit_mn)
+```
+
+```{r}
+# comparison of fitted values with actual values
+augment(fit_mn) |> 
+  ggplot(aes(x = month)) +
+  geom_line(aes(y = requests_unique, colour = 'Actual')) +
+  geom_line(aes(y = .fitted, colour = 'Multiplicative fitted')) +
+  labs(title = 'Multiplicative fitted values vs. actual (training)',
+       y= 'Number of unique requests')
+
+```
+
+```{r}
+# forecast 12 months
+fc_mn <- fit_mn |> forecast(h = 12)
+fc_mn |> 
+  autoplot(train_data |> filter_index('2021 Nov' ~ .)) +
+  autolayer(val_data, requests_unique, colour = 'red') +
+  labs(title = 'Mutiplicative Forecasts vs. Actual Validation Data',
+       y = 'Number of unique requests') 
+```
+
+```{r}
+accuracy(fc_mn, pothole_monthly)
+```
+
+```{r}
+# Exponential smoothing: ETS M,A,M
+fit_ma <- train_data |>
+  model(
+    ETS_mam = ETS(requests_unique ~ error("M") + trend("A") + season("M"))
+  )
+report(fit_ma)
+```
+
+```{r}
+# comparison of fitted values with actual values
+augment(fit_ma) |> 
+  ggplot(aes(x = month)) +
+  geom_line(aes(y = requests_unique, colour = 'Actual')) +
+  geom_line(aes(y = .fitted, colour = 'Additive Multiplicative fitted')) +
+  labs(title = 'ETS(M,A,M) fitted values vs. actual (training)',
+       y= 'Number of unique requests')
+```
+
+```{r}
+# forecast 12 months
+fc_ma <- fit_ma |> forecast(h = 12)
+fc_ma |> 
+  autoplot(train_data |> filter_index('2021 Nov' ~ .)) +
+  autolayer(val_data, requests_unique, colour = 'red') +
+  labs(title = 'ETS(M,A,M) Forecasts vs. Actual Validation Data',
+       y = 'Number of unique requests')
+```
+
+```{r}
+accuracy(fc_ma, pothole_monthly)
+```
+
+## Multiple Models Fit
+
+```{r}
+fit_all <- train_data |> 
+  model(
+    # baseline
+    ses = ETS(requests_unique ~ error('A') + trend('N') + season('N')),
+    # additive errors and season
+    hw_add = ETS(requests_unique ~ error('A') + trend('N') + season('A')),
+    # multiplicative errors and season (winter adds error percentage)
+    ets_mnm = ETS(requests_unique ~ error('M') + trend('N') + season('M')),
+    # additive linear trend
+    ets_mam = ETS(requests_unique ~ error('M') + trend('A') + season('M')),
+    # adding a damped trend
+    ets_madm = ETS(requests_unique ~ error('M') + trend('Ad') + season('M')),
+    # auto selected
+    ets_auto = ETS(requests_unique)
+  )
+```
+
+```{r}
+fit_all |>  select(ets_auto)
+```
+
+```{r}
+fit_all |> 
+  glance() |> 
+  select(.model, AIC, AICc, BIC) |> 
+  arrange(AICc)
+```
+
+```{r}
+fc_all <- fit_all |>  forecast(h = 12)
+
+fc_all |> 
+  accuracy(pothole_monthly) |> 
+  select(.model, RMSE, MAE, MAPE) |> 
+  left_join(
+    glance(fit_all) |> select(.model, AICc),
+    by = '.model'
+  ) |>
+  arrange(RMSE) 
+```
+
+```{r}
+# forecast 12 months
+hw_add_fc <- fit_all['hw_add'] |> forecast(h = 12)
+```
+
+### ETS(A,N,A)
+
+```{r}
+augment(fit_all |> select(hw_add)) |>
+  ggplot(aes(x = month)) +
+  geom_line(aes(y = requests_unique, colour = 'Actual')) +
+  geom_line(aes(y = .fitted, colour = 'ETS(A,N,A) fitted')) +
+  labs(
+    title = 'ETS(A,N,A) fitted values vs. actual (training period)',
+    y = 'Number of unique requests'
+  ) -> p_ets_ana
+
+ggsave('figures/ETS(A,N,A)_fitted_values.png', plot = p_ets_ana,
+       width = 8, height = 5, dpi = 300)
+p_ets_ana
+```
+
+```{r}
+fit_all |> select(hw_add) |> report() 
+```
+
+```{r}
+fc_all |> 
+  filter(.model == 'hw_add') |> 
+  autoplot(train_data |> filter_index('2021 Nov' ~ .)) +
+  autolayer(val_data, requests_unique, colour = 'red') +
+  labs(title = 'ETS(A,N,A) Forecasts vs. Actual Validation Data',
+       y = 'Number of unique requests') -> p_ets_ana_fc
+
+ggsave('figures/ETS(A,N,A)_forecasts.png', plot = p_ets_ana_fc,
+       width = 8, height = 5, dpi = 300)
+p_ets_ana_fc
+```
+
+#### ETS(A,N,A) Interpretation
+
+The ETS(A,N,A) model uses additive errors and additive seasonality, with no trend. This model captures the seasonal patterns in the training data fairly well. However, it tends to underestimate unusually large spikes in requests.
+
+The smoothing parameters are alpha and gamma. The alpha value (0.366) indicates that the model considers past observations while allowing the level to adjust as new data becomes available. The small gamma value (0.0001) indicates that the model expects the seasonal pattern to change very little and relies on a stable seasonal structure. The model’s AICc is 1678.17, and its RMSE is 424.24.
+
+The model's report indicates that January is expected to have about 700 more requests above the level, while the summer months are expected to have about 300 fewer requests below. Because of the additive components, these estimates remain the same every year regardless of the level.
+
+#### ETS(A,N,A) Residuals and ljung-box test
+
+```{r}
+gg_tsresiduals(fit_all |> select(hw_add)) + 
+  labs(
+    title = 'ETS(A,N,A) residuals'
+  )-> p_ets_ana_resid
+
+ggsave('figures/ETS(A,N,A)_residuals.png', plot = p_ets_ana_resid,
+       width = 8, height = 5, dpi = 300)
+p_ets_ana_resid
+```
+
+```{r}
+# ljung-box test
+augment(fit_all |> select(hw_add)) |>  
+  features(.innov, ljung_box, lag = 24)
+
+```
+
+### ETS(M,Ad,M)
+
+```{r}
+augment(fit_all |> select(ets_madm)) |>
+  ggplot(aes(x = month)) +
+  geom_line(aes(y = requests_unique, colour = 'Actual')) +
+  geom_line(aes(y = .fitted, colour = 'ETS(M,Ad,M) fitted')) +
+  labs(
+    title = 'ETS(M,Ad,M) fitted values vs. actual (training period)',
+    y = 'Number of unique requests'
+  )
+```
+
+```{r}
+fit_all |> select(ets_madm) |> report()
+```
+
+```{r}
+fc_all |> 
+  filter(.model == 'ets_madm') |> 
+  autoplot(train_data |> filter_index('2021 Nov' ~ .)) +
+  autolayer(val_data, requests_unique, colour = 'red') +
+  labs(title = 'ETS(M,Ad,M) Forecasts vs. Actual Validation Data',
+       y = 'Number of unique requests')
+```
+
+### ETS(M,N,M)
+
+```{r}
+augment(fit_all |> select(ets_mnm)) |>
+  ggplot(aes(x = month)) +
+  geom_line(aes(y = requests_unique, colour = "Actual")) +
+  geom_line(aes(y = .fitted, colour = "ETS(M,N,M) fitted")) +
+  labs(
+    title = "ETS(M,N,M) fitted values vs. actual (training period)",
+    y = "Number of unique requests"
+  ) -> p_ets_mnm
+
+ggsave('figures/ETS(M,N,M)_fitted_values.png', plot = p_ets_mnm,
+       width = 8, height = 5, dpi = 300)
+p_ets_mnm
+```
+
+```{r}
+fit_all |> select(ets_mnm) |> report()
+```
+
+```{r}
+fc_all |> 
+  filter(.model == 'ets_mnm') |> 
+  autoplot(train_data |> filter_index('2021 Nov' ~ .)) +
+  autolayer(val_data, requests_unique, colour = 'red') +
+  labs(title = 'ETS(M,N,M) Forecasts vs. Actual Validation Data',
+       y = 'Number of unique requests') -> p_ets_mnm_fc
+
+ggsave('figures/ETS(M,N,M)_forecasts.png', plot = p_ets_mnm_fc,
+       width = 8, height = 5, dpi = 300)
+p_ets_mnm_fc
+
+```
+
+#### ETS(M,N,M) Interpretation
+
+The ETS(M,N,M) model has multiplicative errors and seasonality and has no trend component. The fitted values closely match historical observations, capturing seasonal peaks and shifts in request volume.
+
+The estimated smoothing parameters provide additional insight into the model’s performance. The alpha value (0.709) indicates that the model places more weight on recent observations, allowing it to adjust more quickly to changes in request volume. Similar to the ETS(A,N,A) model, the small gamma value (0.0001) assumes a stable seasonal pattern. The model’s AICc is 1585.37, and its RMSE is 502.06.
+
+The model’s seasonal indices indicate that requests increase in January, February, March, and April, with estimated increases of about 74% above the level in March, 61% in February and January, and 39% in April, aligning with San Diego’s rainy season.
+
+Confidence intervals are narrower during low-demand months and wider during peak months because the model’s multiplicative errors scale with the level. In contrast, ETS(A,N,A) confidence intervals remain the same in summer and winter.
+
+#### ETS(M,N,M) Residuals and ljung-box test
+
+```{r}
+gg_tsresiduals(fit_all |> select(ets_mnm)) + 
+  labs(
+    title = 'ETS(M,N,M) residuals'
+  )-> p_ets_mnm_resid
+
+ggsave('figures/ETS(M,N,M)_residuals.png', plot = p_ets_mnm_resid,
+       width = 8, height = 5, dpi = 300)
+p_ets_mnm_resid
+```
+
+```{r}
+# ljung-box test
+augment(fit_all |> select(ets_mnm)) |>  
+  features(.innov, ljung_box, lag = 24)
+```
+
+### Log transformation ETS
+
+```{r}
+fit_ets_log <- train_data |>
+  model(
+    # original scale models, for comparison
+    ets_mnm = ETS(requests_unique ~ error('M') + trend('N') + season('M')),
+    ets_ana = ETS(requests_unique ~ error('A') + trend('N') + season('A')),
+    # additive ETS on log counts: prop variation via the transformation
+    ets_log_ana = ETS(log(requests_unique) ~ error('A') + trend('N') + season('A')),
+    # Auto-selected ETS on log counts
+    ets_log_auto = ETS(log(requests_unique)),
+    # multiplicative ETS on log counts
+    ets_mnm_log = ETS(log(requests_unique) ~ error('M') + trend('N') + season('M')),
+    # multiplicative ETS with additive trend on log counts
+    ets_mam_log = ETS(log(requests_unique) ~ error('M') + trend('A') + season('M')),
+  )
+```
+
+```{r}
+# Which model did auto choose on the log scale?
+fit_ets_log |> select(ets_log_auto)
+
+```
+
+```{r}
+fit_ets_log |> accuracy() |> filter(.model %in% c('ets_mnm','ets_ana','ets_log_ana','ets_mnm_log'))|> 
+  select(.model, RMSE, MAE, MAPE) |> 
+  left_join(
+    glance(fit_ets_log) |> select(.model, AICc),
+    by = '.model') |> arrange(AICc) |>
+  knitr::kable( 
+    digits = 2, caption = 'Training Fit by AICc')
+```
+
+```{r}
+# Parameters for the log model
+fit_ets_log |> select(ets_log_ana) |> report()
+
+```
+
+```{r}
+# Parameters of the log ETS(M,N,M), to compare with the original-scale ETS(M,N,M)
+fit_ets_log |> select(ets_mnm_log) |> report()
+```
+
+```{r}
+# Forecasts are back-transformed to request counts automatically
+fc_ets_log <- fit_ets_log |> forecast(h = 12)
+```
+
+```{r}
+# Validation accuracy on the original scale
+fc_ets_log |> 
+  accuracy(pothole_monthly) |>
+  select(.model, RMSE, MAE, MAPE) |> 
+  arrange(RMSE)
+```
+
+```{r}
+fc_ets_log |> filter(.model %in% c('ets_mnm','ets_ana','ets_log_ana', 'ets_mnm_log')) |>
+  accuracy(pothole_monthly, list(crps = CRPS)) |> 
+  arrange(crps)|> 
+  knitr::kable()
+```
+
+```{r}
+fc_ets_log |> filter(.model %in% c('ets_mnm','ets_ana','ets_log_ana', 'ets_mnm_log')) |>
+  accuracy(pothole_monthly) |>
+  select(.model, RMSE, MAE, MAPE) |> 
+  arrange(RMSE) |> 
+  knitr::kable(digits = 2, caption = 'Validation Accuracy by RMSE (2025)')
+```
+
+```{r}
+# Combined plot: recent training data, fitted values, and the back-transformed
+# 12-month forecast with prediction intervals
+fit_ets_log |>
+  select(ets_mnm_log) |>
+  forecast(h = 12) |>
+  autoplot(train_data |> filter_index('2020 Nov' ~ .)) +
+  autolayer(
+    augment(fit_ets_log |> select(ets_mnm_log)) |> filter_index('2020 Nov' ~ .), .fitted, colour = '#1874CD') +
+  autolayer(val_data, requests_unique, colour = "red") +
+  labs(
+    title = 'ETS(M,N,M) on log counts: fitted values and 12-month forecast',
+    subtitle = 'black = training data, blue = fitted, purple = forecast, red = actual',
+    y = 'Number of unique requests', x = NULL
+  ) -> p_ets_mnm_log
+
+ggsave('figures/ETS(M,N,M)_log_counts.png', plot = p_ets_mnm_log,
+       width = 8, height = 5, dpi = 300)
+p_ets_mnm_log
+```
+
+```{r}
+gg_tsresiduals(fit_ets_log |> select(ets_mnm_log)) + 
+  labs(
+    title = 'ETS(M,N,M) on log counts residuals'
+  ) -> p_ets_mnm_log_resid
+
+ggsave('figures/ETS(M,N,M)_log_residuals.png', plot = p_ets_mnm_log_resid,
+       width = 8, height = 5, dpi = 300)
+p_ets_mnm_log_resid
+```
+
+```{r}
+# Combined plot: recent training data, fitted values, and the back-transformed
+# 12-month forecast with prediction intervals
+fit_ets_log |>
+  select(ets_log_ana) |>
+  forecast(h = 12) |>
+  autoplot(train_data |> filter_index('2020 Nov' ~ .)) +
+  autolayer(
+    augment(fit_ets_log |> select(ets_log_ana)) |> filter_index('2020 Nov' ~ .), .fitted, colour = '#1874CD') +
+  autolayer(val_data, requests_unique, colour = "red") +
+  labs(
+    title = 'ETS(A,N,A) on log counts: fitted values and 12-month forecast',
+    subtitle = 'black = training data, blue = fitted, purple = forecast, red = actual',
+    y = 'Number of unique requests', x = NULL
+  ) -> p_ets_ana_log
+
+ggsave('figures/ETS(A,N,A)_log_counts.png', plot = p_ets_ana_log,
+       width = 8, height = 5, dpi = 300)
+p_ets_ana_log
+```
+
+```{r}
+gg_tsresiduals(fit_ets_log |> select(ets_log_ana)) + 
+  labs(
+    title = 'ETS(A,N,A) on log counts residuals'
+  )-> p_ets_ana_log_resid
+
+ggsave('figures/ETS(A,N,A)_log_residuals.png', plot = p_ets_ana_log_resid,
+       width = 8, height = 5, dpi = 300)
+p_ets_ana_log_resid
+```
+
+```{r}
+fit_ets_log |>
+  select(ets_mam_log) |>
+  forecast(h = 12) |>
+  autoplot(train_data |> filter_index('2021 Nov' ~ .)) +
+  autolayer(
+    augment(fit_ets_log |> select(ets_mnm_log)) |> filter_index('2021 Nov' ~ .), .fitted, colour = 'orange') +
+  autolayer(val_data, requests_unique, colour = "red") +
+  labs(
+    title = 'ETS(M,A,M) on log counts: fitted values and 12-month forecast',
+    subtitle = 'Black = training data, orange = fitted, blue = forecast, red = actual',
+    y = 'Number of unique requests', x = NULL
+  )
+
+```
+
+```{r}
+#| fig-width: 12
+#| fig-height: 7
+fc_ets_log |> filter(.model %in% c('ets_mnm', 'ets_mnm_log')) |> autoplot(train_data|> filter_index('2021 Nov' ~ .), level = 95, linewidth = 1) + facet_wrap(. ~ .model)+
+  # autolayer(
+  #   augment(fit_ets_log) |> filter(.model %in% c('ets_mnm', 'ets_mnm_log')) 
+  #   |> filter_index('2021 Nov' ~ .), .fitted, colour = 'orange' ) +
+  autolayer(val_data, requests_unique, colour = '#CD00CD', linewidth = .75) +
+  labs(
+    title = 'ETS(M,N,M) vs ETS(M,N,M) on log counts: training data and 12-month forecast',
+    subtitle = 'black = training data, magenta = actual',
+    y = 'Number of unique requests', x = NULL
+  )-> p_ets_comparison
+
+ggsave('figures/ETS(M,N,M)_comparison.png', plot = p_ets_comparison,
+       width = 8, height = 5, dpi = 300)
+p_ets_comparison
+```
+
+```{r}
+# Month-by-month forecasts and errors for both log models
+fc_ets_log |>
+  filter(.model %in% c('ets_log_ana', 'ets_mnm_log')) |>
+  as_tibble() |>
+  select(.model, month, forecast = .mean) |>
+  left_join(val_data |> as_tibble() |> select(month, actual = requests_unique),
+            by = 'month') |>
+  mutate(error = actual - forecast) |>
+  select(month, .model, actual, forecast, error) |>
+  arrange(month, .model)
+```
+
+```{r}
+# Width of the 95% prediction interval each month, for both log models
+fc_ets_log |>
+  filter(.model %in% c('ets_log_ana', 'ets_mnm_log')) |>
+  hilo(level = 95) |>
+  unpack_hilo(`95%`) |>
+  as_tibble() |>
+  mutate(width = `95%_upper` - `95%_lower`) |>
+  select(month, .model, lower = `95%_lower`, upper = `95%_upper`, width) |>
+  arrange(month, .model) |> t() |> 
+  knitr::kable()
+```
+
+## Linear TSLM
+
+```{r}
+tslm_fit_all <- train_data |> 
+  model(
+    tslm_seasonal = TSLM(requests_unique ~ season()),
+    tslm_trend = TSLM(requests_unique ~ season() + trend())
+  )
+
+tslm_fit_all |> report()
+```
+
+```{r}
+tslm_fit_all |> 
+  glance() |> 
+  select(.model, AIC, AICc, BIC) |> 
+  arrange(AICc)
+```
+
+## Forecasts
+
+```{r}
+fc_tslm_all <- tslm_fit_all |>  forecast(h = 12)
+
+fc_tslm_all |> 
+  accuracy(pothole_monthly) |> 
+  select(.model, RMSE, MAE, MAPE) |> 
+  left_join(
+    glance(fit_all) |> select(.model, AICc),
+    by = '.model'
+  ) |>
+  arrange(RMSE) 
+```
+
+### TSLM Seasonal
+
+```{r}
+augment(tslm_fit_all |> select(tslm_seasonal)) |>
+  ggplot(aes(x = month)) +
+  geom_line(aes(y = requests_unique, colour = 'Actual')) +
+  geom_line(aes(y = .fitted, colour = 'TSLM seasonal fitted')) +
+  labs(
+    title = 'TSLM Seasonal vs. actual (training period)',
+    y = 'Number of unique requests'
+  )
+```
+
+```{r}
+tslm_fit_all |> select(tslm_seasonal) |> report()
+
+```
+
+```{r}
+fc_tslm_all |> 
+  filter(.model == 'tslm_seasonal') |> 
+  autoplot(train_data |> filter_index('2021 Nov' ~ .)) +
+  autolayer(val_data, requests_unique, colour = 'red') +
+  labs(title = 'TSLM seasonal vs. Actual Validation Data',
+       y = 'Number of unique requests') 
+```
+
+### TSLM Trend + Season
+
+```{r}
+augment(tslm_fit_all |> select(tslm_trend)) |>
+  ggplot(aes(x = month)) +
+  geom_line(aes(y = requests_unique, colour = 'Actual')) +
+  geom_line(aes(y = .fitted, colour = 'TSLM trend + season fitted')) +
+  labs(
+    title = 'TSLM trend + season vs. actual (training period)',
+    y = 'Number of unique requests'
+  )
+```
+
+```{r}
+fc_tslm_all |> 
+  filter(.model == 'tslm_trend') |> 
+  autoplot(train_data |> filter_index('2021 Nov' ~ .)) +
+  autolayer(val_data, requests_unique, colour = 'red') +
+  labs(title = 'TSLM trend + season vs. Actual Validation Data',
+       y = 'Number of unique requests') 
+```
+
+```{r}
+# Residual diagnostics for the TSLM with trend + season
+tslm_fit_all |>
+  select(tslm_trend) |>
+  gg_tsresiduals() +
+  labs(title = "TSLM (trend + season) residuals (training period)")
+
+```
+
+```{r}
+tslm_fit_all |>
+  select(tslm_trend) |>
+  augment() |>
+  features(.innov, ljung_box, lag = 24, dof = 13)
+
+```
+
+### Log transformation on TSLM
+
+```{r}
+fit_tslm_log <- train_data |>
+  model(
+    # Original scale, for comparison
+    tslm_trend_season     = TSLM(requests_unique ~ trend() + season()),
+    # Log scale: on the original scale, the seasonal effects become
+    # percentages instead of fixed numbers of requests
+    tslm_log_trend_season = TSLM(log(requests_unique) ~ trend() + season())
+  )
+
+# Coefficients for the log model.
+# exp(coefficient) - 1 gives the percentage effect, e.g. 0.5 -> exp(0.5) - 1 = +65%
+fit_tslm_log |> select(tslm_log_trend_season) |> report()
+
+
+```
+
+```{r}
+# Residual diagnostics on the log scale
+fit_tslm_log |>
+  select(tslm_log_trend_season) |>
+  gg_tsresiduals() +
+  labs(title = "Log TSLM (trend + season) residuals (training period)")
+
+```
+
+```{r}
+fit_tslm_log |>
+  select(tslm_log_trend_season) |>
+  augment() |>
+  features(.innov, ljung_box, lag = 24, dof = 13)
+```
+
+```{r}
+# Forecast the validation year. fable back-transforms the log forecasts
+# to request counts automatically, so accuracy is on the original scale.
+fc_tslm_log <- fit_tslm_log |> forecast(h = 12)
+
+fc_tslm_log |>
+  accuracy(pothole_monthly) |>
+  select(.model, RMSE, MAE, MAPE)
+```
+
+```{r}
+augment(fit_tslm_log |> select(tslm_log_trend_season)) |>
+  ggplot(aes(x = month)) +
+  geom_line(aes(y = requests_unique, colour = 'Actual')) +
+  geom_line(aes(y = .fitted, colour = 'TSLM trend + season fitted')) +
+  labs(
+    title = 'TSLM trend + season vs. actual (training period)',
+    y = 'Number of unique requests'
+  )
+```
+
+```{r}
+fc_tslm_log |> 
+  filter(.model == 'tslm_log_trend_season') |> 
+  autoplot(train_data |> filter_index('2021 Nov' ~ .)) +
+  autolayer(val_data, requests_unique, colour = 'red') +
+  labs(title = 'TSLM trend + season (log) vs. Actual Validation Data',
+       y = 'Number of unique requests') 
+```
+
+# Precipitation San Diego
+
+```{r}
+precipitation_airport <- read_csv('data/data.csv', skip = 1) 
+```
+
+```{r}
+precipitation_airport <- precipitation_airport |> 
+  rename(
+    TAVG = `TAVG (Degrees Fahrenheit)`,
+    TMAX = `TMAX (Degrees Fahrenheit)`,
+    TMIN = `TMIN (Degrees Fahrenheit)`,
+    PRCP = `PRCP (Inches)`
+  )
+
+# filter dates
+
+prc <- precipitation_airport |> 
+  as_tsibble(index = Date) |>  filter_index('2016-01-01' ~ .)
+
+has_gaps(prc)
+```
+
+```{r}
+prc |> autoplot(PRCP) +
+  labs(
+    title = 'Daily Precipitaion San Diego'
+  )
+```
+
+```{r}
+# monthly data
+monthly_prcp <- prc |> 
+  # index_by groups by time
+  index_by(Month = yearmonth(Date)) |> 
+  summarise(
+    #na.rm = TRUE ingores missing values
+    PRCP = sum(PRCP, na.rm = TRUE)
+  )
+monthly_prcp |> autoplot(PRCP) +
+  labs(
+    title = 'Monthly Precipitaion San Diego (International Airport Station)'
+  )
+```

@@ -19,6 +19,7 @@ library(lubridate)
 library(scales)
 library(ggplot2)
 dir.create('figures', showWarnings = FALSE)
+dir.create('tables', showWarnings = FALSE)
 ```
 
 ## Data Inspection
@@ -26,8 +27,7 @@ dir.create('figures', showWarnings = FALSE)
 ```{r}
 #| message: false
 pothole <- read_csv('Data/get_it_done_pothole_requests_datasd.csv')
-head(pothole) |> 
-       knitr::kable()
+head(pothole)
 ```
 
 ```{r}
@@ -35,6 +35,7 @@ dim(pothole)
 ```
 
 ```{r}
+#| message: false
 # verify data types, number of unique values, and missing values
 
 data_summary <- data.frame(
@@ -48,7 +49,7 @@ data_summary <- data.frame(
                               function(x) mean(is.na(x)) * 100)
 )
 
-data_summary %>%
+data_summary_table <- data_summary %>%
   gt(rowname_col = "column") %>%
   tab_header(
     title = "Data Quality Summary",
@@ -76,6 +77,13 @@ data_summary %>%
     table.font.size = 12,
     row.striping.include_table_body = TRUE
   )
+
+data_summary_table
+
+gtsave(
+   data_summary_table, 
+   filename = 'tables/data_summary_table.docx'
+ )
 ```
 
 ```{r}
@@ -619,7 +627,6 @@ ggplot(plot_data, aes(x = month)) +
 ```
 
 ```{r}
-
 # Calculate average lead time by year and month
 yearly_lead_time <- lead_time |>
   filter(!is.na(lead_time), lead_time >= 0) |>
@@ -676,7 +683,6 @@ ggplot(
 ```
 
 ```{r}
-
 # Calculate mean and SD across years for each month
 monthly_lead_summary <- yearly_lead_time |>
   group_by(month_num, month) |>
@@ -1017,185 +1023,6 @@ g3 <- ggplot(mo_lead_time,
 #   )
 ```
 
-### Weekly lead time
-
-```{r}
-lead_time_weekly <- lead_time |>
-  filter(is.na(lead_time) | lead_time >= 0) |>
-  mutate(week = floor_date(date_requested, unit = "week")) |>
-  group_by(week) |>
-  summarise(
-    avg_lead_time_w = mean(lead_time, na.rm = TRUE),
-    n_requests_w    = n(),
-    n_closed_w      = sum(!is.na(lead_time)),
-    .groups = "drop"
-  ) |>
-  filter(week > as.Date("2016-05-15"))
-
-# Limits from the full period, so every snapshot shares the same scales
-lead_max     <- max(lead_time_weekly$avg_lead_time_w, na.rm = TRUE)
-req_max      <- max(lead_time_weekly$n_requests_w, na.rm = TRUE)
-scale_factor <- lead_max / req_max
-
-ggplot(lead_time_weekly) +
-  geom_line(aes(x = week, y = n_requests_w * scale_factor, color = "Requests")) +
-  geom_line(aes(x = week, y = avg_lead_time_w, color = "Lead Time")) +
-  scale_y_continuous(
-    name = "Average Lead Time (Days)",
-    sec.axis = sec_axis(~ . / scale_factor, name = "Number of Weekly Requests")
-  ) +
-  scale_colour_manual(values = c("Lead Time" = "#0072B2", "Requests" = "black")) +
-  coord_cartesian(
-    xlim = as.Date(c("2016-05-15", "2026-10-31")),
-    ylim = c(0, lead_max)
-  ) +
-  labs(
-    title = "Average Pothole Request Lead Time Per Week",
-    x = "Week"
-  ) +
-  theme(
-    legend.position = "none",
-    axis.title.y.left  = element_text(color = "#0072B2"),
-    axis.text.y.left   = element_text(color = "#0072B2"),
-    axis.title.y.right = element_text(color = "black"),
-    axis.text.y.right  = element_text(color = "black")
-  )
-```
-
-#### 4-week rolling-average
-
-```{r}
-
-lead_time_weekly <- lead_time |>
-  filter(is.na(lead_time) | lead_time >= 0) |>
-  mutate(week = floor_date(date_requested, unit = "week")) |>
-  group_by(week) |>
-  summarise(
-    avg_lead_time_w = mean(lead_time, na.rm = TRUE),
-    sum_lead_w      = sum(lead_time, na.rm = TRUE),
-    n_requests_w    = n(),
-    n_closed_w      = sum(!is.na(lead_time)),
-    .groups = "drop"
-  ) |>
-  filter(week > as.Date("2016-05-15")) |>
-  arrange(week) |>
-  mutate(
-    # 4-week rolling average, weighted by closed requests, roughly centered
-    roll_lead_w = slide_dbl(sum_lead_w, sum, .before = 2, .after = 1, .complete = TRUE) /
-      slide_dbl(n_closed_w, sum, .before = 2, .after = 1, .complete = TRUE)
-  )
-
-# # 8-week rolling average, weighted by closed requests, roughly centered
-# mutate(
-#   roll_lead_w = slide_dbl(sum_lead_w, sum, .before = 4, .after = 3, .complete = TRUE) /
-#     slide_dbl(n_closed_w, sum, .before = 4, .after = 3, .complete = TRUE)
-# )
-
-# Limits from the full period, so every snapshot shares the same scales
-lead_max     <- max(lead_time_weekly$avg_lead_time_w, na.rm = TRUE)
-req_max      <- max(lead_time_weekly$n_requests_w, na.rm = TRUE)
-scale_factor <- lead_max / req_max
-last_complete <- lead_time_weekly |>
-  filter(n_closed_w / n_requests_w >= 0.95) |>
-  pull(week) |>
-  max()
-```
-
-```{r}
-ggplot(lead_time_weekly) +
-  geom_line(aes(x = week, y = n_requests_w * scale_factor, color = "Requests"))  +
-  geom_line(aes(x = week, y = roll_lead_w, color = "Lead Time"),
-            linewidth = 0.9, na.rm = TRUE) +
-  scale_y_continuous(
-    name = "Average Lead Time (Days)",
-    sec.axis = sec_axis(~ . / scale_factor, name = "Number of Weekly Requests")
-  ) +
-  scale_colour_manual(values = c("Lead Time" = "#0072B2", "Requests" = "black")) +
-  coord_cartesian(
-    xlim = as.Date(c("2016-05-15", "2021-10-31")),
-    ylim = c(0, lead_max)
-  ) +
-  labs(
-    title = "Average Pothole Request Lead Time Per Week (2016-2022)",
-    subtitle = "4-week rolling average",
-    x = "Week"
-  ) +
-  theme(
-    legend.position = "none",
-    axis.title.y.left  = element_text(color = "#0072B2"),
-    axis.text.y.left   = element_text(color = "#0072B2"),
-    axis.title.y.right = element_text(color = "black"),
-    axis.text.y.right  = element_text(color = "black")
-  )-> p_lead_time_5year_16_22
-
-ggsave('figures/average_lead_time_weekly(2025-2022).png', plot = p_lead_time_5year_16_22, width = 8, height = 5, dpi = 300)
-
-p_lead_time_5year_16_22
-```
-
-```{r}
-ggplot(lead_time_weekly) +
-  geom_line(aes(x = week, y = n_requests_w * scale_factor, color = "Requests"))  +
-  geom_line(aes(x = week, y = roll_lead_w, color = "Lead Time"),
-            linewidth = 0.9, na.rm = TRUE) +
-  scale_y_continuous(
-    name = "Average Lead Time (Days)",
-    sec.axis = sec_axis(~ . / scale_factor, name = "Number of Weekly Requests")
-  ) +
-  scale_colour_manual(values = c("Lead Time" = "#0072B2", "Requests" = "black")) +
-  coord_cartesian(
-    xlim = as.Date(c("2021-10-31", "2026-10-31")),
-    ylim = c(0, lead_max)
-  ) +
-  labs(
-    title = "Average Pothole Request Lead Time Per Week (2022-present)",
-    subtitle = "4-week rolling average",
-    x = "Week"
-  ) +
-  theme(
-    legend.position = "none",
-    axis.title.y.left  = element_text(color = "#0072B2"),
-    axis.text.y.left   = element_text(color = "#0072B2"),
-    axis.title.y.right = element_text(color = "black"),
-    axis.text.y.right  = element_text(color = "black")
-  )-> p_lead_time_5year_22_present
-
-ggsave('figures/average_lead_time_weekly(2022-present).png', plot = p_lead_time_5year_22_present, width = 8, height = 5, dpi = 300)
-
-p_lead_time_5year_22_present
-```
-
-```{r}
-# full series
-ggplot(lead_time_weekly) +
-  geom_line(aes(x = week, y = n_requests_w * scale_factor, color = "Requests")) +
-  # geom_line(aes(x = week, y = avg_lead_time_w, color = "Lead Time"), alpha = 0.35) +
-  geom_line(aes(x = week, y = roll_lead_w, color = "Lead Time"),
-            linewidth = 0.9, na.rm = TRUE) +
-  scale_y_continuous(
-    name = "Average Lead Time (Days)",
-    sec.axis = sec_axis(~ . / scale_factor, name = "Number of Weekly Requests")
-  ) +
-  scale_colour_manual(values = c("Lead Time" = "#0072B2", "Requests" = "black")) +
-  coord_cartesian(
-    xlim = c(min(lead_time_weekly$week), last_complete),
-    ylim = c(0, lead_max)
-  ) +
-  scale_x_date(date_breaks = "1 year", date_labels = "%Y", expand = expansion(mult = 0.01)) +
-  labs(
-    title = "Average Pothole Request Lead Time Per Week (2016-Present)",
-    subtitle = "Faint line: weekly average. Bold line: 4-week rolling average.",
-    x = "Week"
-  ) +
-  theme(
-    legend.position = "none",
-    axis.title.y.left  = element_text(color = "#0072B2"),
-    axis.text.y.left   = element_text(color = "#0072B2"),
-    axis.title.y.right = element_text(color = "black"),
-    axis.text.y.right  = element_text(color = "black")
-  )
-```
-
 ### Seasonal Plots
 
 ```{r}
@@ -1251,6 +1078,21 @@ p_rain_seasonal_plot
 ### Data Transformations
 
 ```{r}
+train_data |> 
+  autoplot(log(requests_unique)) +
+  labs(
+    title = 'Log Transformed Pothole Requests',
+    y = 'Transformed requests',
+  ) -> p_log_transformed_pothole
+
+ggsave('figures/log_transformed_pothole_requests.png', plot = p_log_transformed_pothole,
+       width = 8, height = 5, dpi = 300)
+p_log_transformed_pothole
+```
+
+Log transformation compresses larger observations, reducing the magnitude of extreme winter peaks while preserving seasonal patterns. The transformed series appears to show more consistent variability over time, but differences in seasonal peak sizes remain. This suggests that a log transformation may help stabilize variance while retaining important characteristics.
+
+```{r}
 # guerrero method
 lambda <- train_data |> 
   features(requests_unique, features = guerrero) |> 
@@ -1267,22 +1109,11 @@ train_data |>
   )
 ```
 
-```{r}
-train_data |> 
-  autoplot(log(requests_unique)) +
-  labs(
-    title = 'Log Transformed Pothole Requests',
-    y = 'Transformed requests',
-  ) -> p_log_transformed_pothole
-
-ggsave('figures/log_transformed_pothole_requests.png', plot = p_log_transformed_pothole,
-       width = 8, height = 5, dpi = 300)
-p_log_transformed_pothole
-```
-
 ### Decomposition
 
 ```{r}
+#| warnings: false
+#| message: false
 train_data |> 
   model(classical_decomposition(requests_unique, type = 'additive')) |> 
   components() |> 
@@ -1296,9 +1127,9 @@ ggsave('figures/additive_decomposition_(training).png', plot = p_add_decomp,
 p_add_decomp
 ```
 
-#### **Additive decomposition interpretation**
+#### **Additive decomposition** 
 
-The remainder in the additive decomposition shows that errors stay close to 0 in summer, while rising from 1100 to 1200 in winter. This means errors are extremely large during winter and almost nonexistent in summer. For instance, a positive peak of 1000 means there were 1000 more requests than expected based on the trend and season, while negative dips indicate fewer pothole requests. Overall, this suggests winters are harder to predict than summers.
+The remainder in the additive decomposition shows that remainder values stay close to 0 in summer, and some winter remainder values exceed 1000 requests. This means errors are extremely large during winter and almost nonexistent in summer. For instance, a positive peak of 1000 means there were 1000 more requests than expected based on the trend and season, while negative dips indicate fewer pothole requests. Overall, this suggests winters are harder to predict than summers.
 
 ```{r}
 train_data |> 
@@ -1314,9 +1145,9 @@ ggsave('figures/multiplicative_decomposition_(training).png', plot = p_mult_deco
 p_mult_decomp
 ```
 
-#### **Multiplicative decomposition interpretation**
+#### **Multiplicative decomposition** 
 
-The remainder in the multiplicative decomposition is distributed more evenly across the summer and winter months than in the additive decomposition. In multiplicative decomposition, if the remainder is close to 1, actual requests match the expected value. Peaks of about 1.5 indicate 50% more requests than expected, and negative dips of 0.8 indicate that actual requests were about 20% lower than expected. The multiplicative decomposition seems to fit monthly pothole requests slightly better because seasonal fluctuations are more similar in size across summer and winter months, indicating that variations are proportional to the level. This finding suggests that an ETS model with multiplicative components may fit the data better and produce more accurate forecasts.
+The remainder in the multiplicative decomposition is distributed more evenly across the summer and winter months than in the additive decomposition. In multiplicative decomposition, if the remainder is close to 1, actual requests match the expected value. Peaks of about 1.5 indicate 50% more requests than expected, and values of 0.8 indicate that actual requests were about 20% lower than expected. The multiplicative decomposition seems to fit monthly pothole requests slightly better because seasonal fluctuations are more similar in size across summer and winter months, indicating that variations are proportional to the level. This finding suggests that an ETS model with multiplicative components may fit the data better and produce more accurate forecasts.
 
 ```{r}
 train_data |>
@@ -1329,7 +1160,7 @@ ggsave('figures/STL_decomposition_(training).png', plot = p_stl_decomp, width = 
 p_stl_decomp
 ```
 
-The STL decomposition shows a strong, consistent annual pattern in unique service requests, with sharp increases occurring around the same time each year. The trend component fluctuates over time, rising around 2022, while the seasonal component remains fairly stable. The decomposition explains much of the variation in requests, but several large residual spikes indicate that unusual fluctuations remain unexplained. Overall, these findings support including annual seasonality in forecasting models while accounting for the rising trend.
+The STL decomposition shows a strong, consistent annual pattern in unique service requests, with sharp increases occurring around the same time each year. The trend component fluctuates over time, and has an overall increase over the observation period, while the seasonal component remains fairly stable. The decomposition explains much of the variation in requests, but several large residual spikes indicate that unusual fluctuations remain unexplained. Overall, these findings support including annual seasonality in forecasting models while accounting for the rising trend.
 
 ```{r}
 # log transformed decomposition
@@ -1409,8 +1240,8 @@ train_data |>
 ```{r}
 fit <- train_data |>
   model(
-    # ETS(M,N,M) on log counts
-    ets_mnm_log = ETS(log(requests_unique) ~ error('M') + trend('N') + season('M')),
+    #ets_mna
+    ets_mna = ETS(requests_unique ~ error('M') + trend('N') + season('A')),
     # TSLM
     tslm = TSLM(requests_unique ~ trend() + season()),
     # ARIMA
@@ -1421,19 +1252,16 @@ fit <- train_data |>
     snaive = SNAIVE(requests_unique)
   ) |>
   mutate(
-    ensembe_np = (ets_mnm_log + tslm + arima_bc) / 3
+    ensemble_np = (ets_mna + tslm + arima_bc) / 3
   )
- 
 ```
 
 ## Fit with precipitation
 
 ```{r}
+# ETS cannot include external predictors so it will not include precp
 fit_prcp <- train_data |>
   model(
-    # ETS cannot include external predictors so it will not include precp
-    ets_mnm_log = ETS(log(requests_unique) ~ error('M') + trend('N') + season('M')),
-    
     # TSLM draft with precipitation
     tslm_p = TSLM(requests_unique ~ PRCP + trend() + season()),
     
@@ -1443,30 +1271,131 @@ fit_prcp <- train_data |>
   mutate(ensemble_prcp = (tslm_p + arima_prcp) / 2)
 ```
 
+### Fit Accuracy
+
+```{r}
+fit_accuracy <- fit_prcp |>
+  select(tslm_p, arima_prcp) |>
+  accuracy() |>
+  bind_rows(
+    fit |>
+      select(tslm, ets_mna, arima_bc, snaive) |>
+      accuracy()
+  ) |>
+  select(.model, RMSE, MAE, MASE, MAPE, ACF1, ME) |>
+  arrange(RMSE)
+
+accuracy_table <- fit_accuracy |> gt() |> 
+  fmt_number(decimals = 2) |> 
+  cols_label(.model ='Model') |> 
+  tab_header(title = 'Fit Accuracy')
+
+accuracy_table
+gtsave(
+  accuracy_table, 
+  filename = 'tables/fit_accuracy.docx'
+  )
+```
+
+Accuracy metrics were used to compare model fit. Because they are calculated on the original scale of pothole requests, they allow more consistent comparisons across model specifications. The results indicate that incorporating precipitation improves the training accuracy of both TSLM and ARIMA models, reducing RMSE by approximately 17% and 10%, respectively. The TSLM model with precipitation achieved the lowest RMSE (300.38), while the ARIMA model with precipitation achieved the lowest MAE(172.04). All five alternative models outperformed the seasonal naïve baseline. These findings suggest that precipitation helps explain historical fluctuations in pothole requests.
+
 ```{r}
 fc <- fit |> forecast(new_data = val_data)
 fc_prcp    <- fit_prcp    |> forecast(new_data = val_data)
 ```
 
-### Accuracy
+### Validation Accuracy
 
 ```{r}
-bind_rows(
+fc_accuracy <- bind_rows(
   fc |>
-    accuracy(model_data, list(RMSE = RMSE, MAE = MAE, MAPE = MAPE, MASE = MASE)) |>
+    accuracy(
+      model_data, list(RMSE = RMSE, MAE = MAE, MAPE = MAPE, MASE = MASE)) |>
     mutate(version = 'A: no precipitation'),
   fc_prcp |>
-    accuracy(model_data, list(RMSE = RMSE, MAE = MAE, MAPE = MAPE, MASE = MASE)) |>
-    mutate(version = 'B: with precipitation')
-) |>
+    accuracy(
+      model_data, list(RMSE = RMSE, MAE = MAE, MAPE = MAPE, MASE = MASE)) |>
+    mutate(version = 'B: with precipitation')) |>
   select(version, .model, RMSE, MAE, MAPE, MASE) |>
   arrange(RMSE)
+
+fc_accuracy_table <- fc_accuracy |>
+  gt() |> 
+  fmt_number(decimals = 2) |>
+  cols_label(
+    version = 'Version',
+    .model = 'Model',
+    MAPE = 'MAPE (%)') |> 
+  tab_header(title = 'Validation Accuracy')
+
+fc_accuracy_table
+
+gtsave(
+  fc_accuracy_table, 
+  filename = 'tables/validation_accuracy.docx'
+)
 ```
+
+Although the ensemble model with precipitation achieved the best validation accuracy by RMSE (140.05) across all evaluation metrics, it was not selected as the final forecasting model because it did not produce prediction intervals. Forecast uncertainty matters for resource allocation because it lets decision-makers anticipate variability in service demand rather than relying solely on point forecasts, especially during winter surges. Therefore, the TSLM with precipitation is the best-performing model based on its lower validation RMSE (184.18), as RMSE penalizes larger forecasting errors that can have significant operational consequences. Furthermore, TSLM's interpretability offers an additional advantage, and balances forecasting accuracy and uncertainty.
+
+### Validation Winkler Scorer Score
+
+```{r}
+# winkler score for validation forecast 
+validation_winkler <- bind_rows(
+  fc |> 
+    filter(!.model %in% c('ensemble_np', 'ensemble_prc')) |> 
+    accuracy(
+      model_data,
+      measures = list(
+        winkler_80 = function(...) winkler_score(..., level = 80),
+        winkler_95 = function(...) winkler_score(..., level = 95)
+      )
+    ) |> 
+    mutate(version = 'A: no precipitation'),
+  fc_prcp |> 
+    filter(!.model %in% c('ensemble_np', 'ensemble_prcp')) |> 
+    accuracy(
+      model_data,
+      measures = list(
+        winkler_80 = function(...) winkler_score(..., level = 80),
+        winkler_95 = function(...) winkler_score(..., level = 95) 
+        )
+    ) |> 
+      mutate(version = 'B: with precipitation')
+) |> 
+  select(version, .model, winkler_80, winkler_95) |>
+  arrange(winkler_95)
+
+
+validation_winkler_table <- validation_winkler |>
+  gt() |>
+  fmt_number(decimals = 2) |>
+  cols_label(
+    version = 'Version',
+    .model = 'Model',
+    winkler_80 = 'Winkler (80%)',
+    winkler_95 = 'Winkler (95%)'
+  ) |>
+  tab_header(
+    title = 'Validation Prediction Interval Accuracy'
+  )
+
+validation_winkler_table
+
+gtsave(
+  validation_winkler_table,
+  filename = 'tables/validation_winkler.docx'
+) 
+```
+
+ARIMA with precipitation outperformed TSLM at both prediction interval levels, indicating a better overall balance between interval width and penalties for observations outside the prediction intervals. However, visual inspection of the validation forecasts shows that TSLM captures the timing and magnitude of the observed seasonal demand peak more accurately. Because the operational objective is to anticipate periods of high demand, greater emphasis is placed on RMSE and on how well models predict peak demand.
 
 ## Final Forecast plots
 
 ```{r}
 #| fig-height: 7
+
 recent <- train_data |> filter_index('2022 Nov' ~ .)
 
 fc |>
@@ -1543,6 +1472,9 @@ cv_all <- train_data |>
       log(requests_unique) ~ error("M") +
         trend("N") + season("M")
     ),
+    #ets_mna
+    ets_mna = ETS(requests_unique ~
+                    error("M") + trend("N") + season("A")),
     tslm = TSLM(requests_unique ~ trend() + season()),
     arima_bc = ARIMA(box_cox(requests_unique, -0.4)),
     naive = NAIVE(requests_unique),
@@ -1567,30 +1499,105 @@ cv_fc_prcp <- cv_all |>
 
 # Forecast non-precipitation models
 cv_fc_np <- cv_all |>
-  select(ets_mnm_log, tslm, arima_bc, naive, snaive) |>
+  select(ets_mnm_log, ets_mna, tslm, arima_bc, naive, snaive) |>
   forecast(h = "1 year")
 
 # Precipitation Cross Validation Accuracy
 cv_fc_all <- bind_rows(cv_fc_np, cv_fc_prcp)
 
+# combine train and val observations for each fold; MASE requires historical observations
+cv_accuracy_data <-bind_rows(
+  cv_data |> 
+    filter(.id %in% 1:4) |> 
+    as_tibble(),
+  cv_new_data |> 
+    filter(.id %in% 1:4) |> 
+    as_tibble() |> 
+    select(-train_end)
+) |> 
+  as_tsibble(key = .id, index = month)
+
+
 cv_accuracy_all <- cv_fc_all |>
-  accuracy(cv_new_data) |>
+  accuracy(cv_accuracy_data) |>
   as_tibble() |>
   group_by(.model) |>
   summarise(
     RMSE = sqrt(mean(RMSE^2)),
     MAE = mean(MAE),
     MAPE = mean(MAPE),
+    MASE = mean(MASE),
     .groups = "drop"
   ) |>
   arrange(RMSE)
 
-cv_accuracy_all |>
+cv_accuracy_table <- cv_accuracy_all |>
   gt() |>
-  fmt_number(decimals = 1) |>
+  fmt_number(decimals = 2) |>
   tab_header("Overall Cross-Validation Accuracy")
 
+cv_accuracy_table
+
+gtsave(
+  cv_accuracy_table, 
+  filename = 'tables/cross_validation_accuracy.docx'
+)
 ```
+
+The rolling-origin cross-validation results reinforce the validation findings. TSLM with precipitation consistently performs better on RMSE (347.82), while ARIMA with precipitation consistently achieves lower MAE (233.54), MAPE (17.86%), and MASE (0.66). Overall, incorporating precipitation improves forecasting accuracy for both ARIMA and TSLM. Given the objective of reducing errors in crew availability and service demand, these findings support selecting the TSLM model with precipitation.
+
+```{r}
+#  Winkler scores for 80% prediction intervals
+cv_winkler_80 <- cv_fc_all |> 
+  accuracy(
+    cv_accuracy_data,
+    measures = list(winkler_80 = winkler_score), level = 80
+    ) |> 
+  as_tibble() |> 
+  group_by(.model) |> 
+  summarise(
+    winkler_80 = mean(winkler_80),
+    .groups = 'drop'
+    )
+
+#  Winkler scores for 95% prediction intervals
+cv_winkler_95 <- cv_fc_all |>
+  accuracy(
+    cv_accuracy_data,
+    measures = list(winkler_95 = winkler_score),
+    level = 95
+  ) |>
+  as_tibble() |>
+  group_by(.model) |>
+  summarise(
+    winkler_95 = mean(winkler_95),
+    .groups = 'drop'
+  )
+
+cv_interval_accuracy <- cv_winkler_80 |>
+  left_join(cv_winkler_95, by = '.model') |>
+  arrange(winkler_95)
+
+cv_interval_table <- cv_interval_accuracy |>
+  gt() |>
+  fmt_number(decimals = 2) |>
+  cols_label(
+    .model = 'Model',
+    winkler_80 = 'Winkler (80%)',
+    winkler_95 = 'Winkler (95%)'
+  ) |>
+  tab_header(
+    title = 'Cross-Validation Prediction Interval Accuracy'
+  )
+
+cv_interval_table
+
+gtsave(cv_interval_table, 
+       filename = 'tables/cv_interval_accuracy.docx'
+       )
+```
+
+Although both ARIMA models achieve higher cross-validation Winkler scores than TSLM with precipitation, visual inspection of the validation forecasts indicates that TSLM with precipitation performs better. Specifically, ARIMA underestimates the magnitude of the January 2026 demand peak and misses its timing, while TSLM with precipitation captures both more closely. These findings help explain TSLM's lower RMSE in both validation and cross-validation. Therefore, TSLM was selected as the final model because it minimizes large forecast errors during seasonal demand peaks. This selection reflects operational priorities rather than overall best performance across all metrics.
 
 ## **Final Forecasts (with Precipitation)**
 
@@ -2461,7 +2468,6 @@ knitr::kable(
 # )
 ```
 
-
 ```{r}
 # Plot forecasted values, fitted values, training data and validation data
 
@@ -2630,298 +2636,192 @@ p_bc_f2
 # ChatGPT (GPT-6) was used to adapt the code to create individual plots for each model.
 # OpenAI. (2026). ChatGPT (GPT-6) [Large language model]. https://chatgpt.com/
 ```
+
 The prediction intervals shown on the plots are consistent with the accuracy metrics demonstrating that the basic tslm and tslm_p models generate dramatically more accuracate forecasts than the BoxCox-transformed model. The prediction interval is slightly smaller with the tslm model with the precipitation variable, suggesting that the inclusion of precipitation data leads to greater accuracy.
 
 ## **Exponential Smoothing Modeling**
 
+Based on the exploratory analysis, several exponential smoothing model specifications were investigated. Candidate models include additive and multiplicative error and seasonal components, as well as additive and damped trends.
+
 ```{r}
-fit_ets <- train_data |> 
+fit_ets <- train_data |>
   model(
-    # baseline
-    ses = ETS(requests_unique ~ error('A') + trend('N') + season('N')),
-    # additive errors and season
-    hw_add = ETS(requests_unique ~ error('A') + trend('N') + season('A')),
-    # multiplicative errors and season (winter adds error percentage)
-    ets_mnm = ETS(requests_unique ~ error('M') + trend('N') + season('M')),
-    # additive linear trend
-    ets_mam = ETS(requests_unique ~ error('M') + trend('A') + season('M')),
-    # adding a damped trend
-    ets_madm = ETS(requests_unique ~ error('M') + trend('Ad') + season('M')),
-    # auto selected
-    ets_auto = ETS(requests_unique)
+    # Original-scale models
+    # Nonseasonal reference model
+    ses = ETS(
+      requests_unique ~ error('A') + trend('N') + season('N')),
+    # Additive errors and seasonality
+    ets_ana = ETS(
+      requests_unique ~ error('A') + trend('N') + season('A')),
+    # Multiplicative errors and additive seasonality
+    ets_mna = ETS(requests_unique ~
+                    error('M') + trend('N') + season('A')),
+    # Multiplicative errors and seasonality
+    ets_mnm = ETS(
+      requests_unique ~ error('M') + trend('N') + season('M')),
+    
+    # Additive trend
+    ets_mam = ETS(
+      requests_unique ~ error('M') + trend('A') + season('M')),
+    
+    # Damped additive trend
+    ets_madm = ETS(
+      requests_unique ~ error('M') + trend('Ad') + season('M')),
+    
+    # Additive errors and multiplicative seasonality
+    ets_anm = ETS(requests_unique ~
+                    error('A') + trend('N') + season('M')), 
+    
+    # Automatic model selection
+    ets_auto = ETS(requests_unique),
+    
+    # Log-transformed models
+    # Additive errors and seasonality on log counts
+    ets_log_ana = ETS(
+      log(requests_unique) ~ error('A') + trend('N') + season('A')),
+    
+    # Multiplicative errors and seasonality on log counts
+    ets_log_mnm = ETS(
+      log(requests_unique) ~ error('M') + trend('N') + season('M')),
+    
+    # Multiplicative components with additive trend
+    ets_log_mam = ETS(
+      log(requests_unique) ~ error('M') + trend('A') + season('M')),
+    
+    # Automatic selection on log counts
+    ets_log_auto = ETS(log(requests_unique)),
+    
+    # Multiplicative errors and additive seasonality log
+    ets_log_mna = ETS(log(requests_unique) ~
+                    error('M') + trend('N') + season('A')),
+    ) 
+```
+
+```{r}
+fit_ets |>  select(ets_auto, ets_log_auto)
+```
+
+```{r}
+fit_ets |>
+  glance() |>
+  mutate(
+    transformation = if_else(
+      str_detect(.model, "^ets_log"),
+      'Log',
+      'Original'
+    )
+  ) |>
+  select(transformation, .model, AICc) |>
+  arrange(transformation, AICc) |>
+  knitr::kable(
+    digits = 2,
+    caption = 'ETS model fit by transformation'
+  )
+```
+
+Several specifications were evaluated using both the original and log-transformed series to assess the effects of additive and multiplicative components. The automatic model selection identified ETS(M,N,M) as the preferred specification for the original series and ETS(M,N,A) for the log-transformed series, as they had the lowest AICc values.
+
+```{r}
+fc_ets <- fit_ets |>
+  forecast(h = 12)
+# val accuracy
+fc_ets |>
+  accuracy(pothole_monthly) |>
+  select(.model, RMSE, MAE, MASE) |>
+  arrange(RMSE) |>
+  knitr::kable(
+    digits = 2,
+    caption = 'ETS validation accuracy'
   )
 ```
 
 ```{r}
-fit_ets |>  select(ets_auto)
-```
+ets_candidates <- c("ets_ana", "ets_mna", "ets_mnm")
 
-```{r}
-fit_ets |> 
-  glance() |> 
-  select(.model, AIC, AICc, BIC) |> 
-  arrange(AICc)
-```
-
-```{r}
-fc_all <- fit_ets |>  forecast(h = 12)
-
-fc_all |> 
-  accuracy(pothole_monthly) |> 
-  select(.model, RMSE, MAE, MAPE) |> 
-  left_join(
-    glance(fit_ets) |> select(.model, AICc),
-    by = '.model'
+fit_ets |>
+  select(all_of(ets_candidates)) |>
+  tidy() |>
+  filter(term %in% c('alpha', 'gamma')) |>
+  pivot_wider(
+    names_from = term,
+    values_from = estimate
   ) |>
-  arrange(RMSE) 
+  knitr::kable(
+    digits = 5,
+    caption = 'ETS smoothing parameters'
+  )
 ```
 
-### **ETS(A,N,A)**
-
 ```{r}
-augment(fit_ets |> select(hw_add)) |>
+#  fitted values against actual training observations
+fit_ets |>
+  select(all_of(ets_candidates)) |>
+  augment() |>
   ggplot(aes(x = month)) +
   geom_line(aes(y = requests_unique, colour = 'Actual')) +
-  geom_line(aes(y = .fitted, colour = 'ETS(A,N,A) fitted')) +
+  geom_line(aes(y = .fitted, colour = 'Fitted')) +
+  facet_wrap(vars(.model), ncol = 1) +
   labs(
-    title = 'ETS(A,N,A) fitted values vs. actual (training period)',
-    y = 'Number of unique requests'
-  ) -> p_ets_ana
+    title = 'ETS fitted values vs. actual observations',
+    subtitle = 'Training period',
+    y = 'unique requests',
+    x = NULL,
+    colour = NULL
+  ) +
+  theme(legend.position = 'bottom') -> p_ets_fitted
 
-ggsave('figures/ETS(A,N,A)_fitted_values.png', plot = p_ets_ana,
-       width = 8, height = 5, dpi = 300)
-p_ets_ana
+p_ets_fitted
+
+# Save the combined figure
+ggsave(
+  'figures/ETS_fitted_comparison.png', 
+  plot = p_ets_fitted,
+  width = 8, height = 5, dpi = 300)
 ```
 
 ```{r}
-fit_ets |> select(hw_add) |> report() 
+# Compare 12-month validation forecasts
+fc_ets |>
+  filter(.model %in% ets_candidates) |>
+  autoplot(
+    train_data |> filter_index("2021 Nov" ~ .),
+    level = c(80, 95)
+  ) +
+  autolayer(
+    val_data,
+    requests_unique,
+    colour = 'black'
+  ) +
+  facet_wrap(vars(.model), ncol = 1) +
+  labs(
+    title = 'ETS validation forecast comparison',
+    subtitle = 'Red line represents observed validation data',
+    y = 'unique requests',
+    x = NULL
+  ) +
+  theme(legend.position = 'bottom') -> p_ets_fc 
+
+p_ets_fc
+
+# Save the combined figure
+ggsave(
+  'figures/ETS_forecast_comparison.png',
+  plot = p_ets_fc,
+  width = 8, height = 5, dpi = 300)
+
 ```
 
 ```{r}
-fc_all |> 
-  filter(.model == 'hw_add') |> 
+fc_ets |> 
+  filter(.model == 'ets_mna') |> 
   autoplot(train_data |> filter_index('2021 Nov' ~ .)) +
   autolayer(val_data, requests_unique, colour = 'red') +
-  labs(title = 'ETS(A,N,A) Forecasts vs. Actual Validation Data',
-       y = 'Number of unique requests') -> p_ets_ana_fc
+  labs(title = 'ETS(M,N,A) Forecasts vs. Actual Validation Data',
+       y = 'unique requests') -> p_ets_mna_fc
 
-ggsave('figures/ETS(A,N,A)_forecasts.png', plot = p_ets_ana_fc,
+ggsave('figures/ETS(M,N,A)_forecasts.png', plot = p_ets_mna_fc,
        width = 8, height = 5, dpi = 300)
-p_ets_ana_fc
-```
-
-The ETS(A,N,A) model uses additive errors and additive seasonality, with no trend. This model captures the seasonal patterns in the training data fairly well. However, it tends to underestimate unusually large spikes in requests.
-
-The smoothing parameters are alpha and gamma. The alpha value (0.366) indicates that the model considers past observations while allowing the level to adjust as new data becomes available. The small gamma value (0.0001) indicates that the model expects the seasonal pattern to change very little and relies on a stable seasonal structure. The model’s AICc is 1678.17, and its RMSE is 424.24.
-
-The model’s report indicates that January is expected to have about 700 more requests above the level, while the summer months are expected to have about 300 fewer requests below. Because of the additive components, these estimates remain the same every year regardless of the level.
-
-#### **Residuals and ljung-box test ETS(A,N,A)**
-
-```{r}
-gg_tsresiduals(fit_ets |> select(hw_add)) + 
-  labs(
-    title = 'ETS(A,N,A) residuals'
-  )-> p_ets_ana_resid
-
-ggsave('figures/ETS(A,N,A)_residuals.png', plot = p_ets_ana_resid,
-       width = 8, height = 5, dpi = 300)
-p_ets_ana_resid
-```
-
-```{r}
-# ljung-box test
-augment(fit_ets |> select(hw_add)) |>  
-  features(.innov, ljung_box, lag = 24)
-```
-
-### **ETS(M,N,M)**
-
-```{r}
-augment(fit_ets |> select(ets_mnm)) |>
-  ggplot(aes(x = month)) +
-  geom_line(aes(y = requests_unique, colour = "Actual")) +
-  geom_line(aes(y = .fitted, colour = "ETS(M,N,M) fitted")) +
-  labs(
-    title = "ETS(M,N,M) fitted values vs. actual (training period)",
-    y = "Number of unique requests"
-  ) -> p_ets_mnm
-
-ggsave('figures/ETS(M,N,M)_fitted_values.png', plot = p_ets_mnm,
-       width = 8, height = 5, dpi = 300)
-p_ets_mnm
-```
-
-```{r}
-fit_ets |> select(ets_mnm) |> report()
-
-```
-
-```{r}
-fc_all |> 
-  filter(.model == 'ets_mnm') |> 
-  autoplot(train_data |> filter_index('2021 Nov' ~ .)) +
-  autolayer(val_data, requests_unique, colour = 'red') +
-  labs(title = 'ETS(M,N,M) Forecasts vs. Actual Validation Data',
-       y = 'Number of unique requests') -> p_ets_mnm_fc
-
-ggsave('figures/ETS(M,N,M)_forecasts.png', plot = p_ets_mnm_fc,
-       width = 8, height = 5, dpi = 300)
-p_ets_mnm_fc
-```
-
-The ETS(M,N,M) model has multiplicative errors and seasonality and has no trend component. The fitted values closely match historical observations, capturing seasonal peaks and shifts in request volume.
-
-The estimated smoothing parameters provide additional insight into the model’s performance. The alpha value (0.709) indicates that the model places more weight on recent observations, allowing it to adjust more quickly to changes in request volume. Similar to the ETS(A,N,A) model, the small gamma value (0.0001) assumes a stable seasonal pattern. The model’s AICc is 1585.37, and its RMSE is 502.06.
-
-The model’s seasonal indices indicate that requests increase in January, February, March, and April, with estimated increases of about 74% above the level in March, 61% in February and January, and 39% in April, aligning with San Diego’s rainy season.
-
-Confidence intervals are narrower during low-demand months and wider during peak months because the model’s multiplicative errors scale with the level. In contrast, ETS(A,N,A) confidence intervals remain the same in summer and winter.
-
-#### **Residuals and ljung-box test ETS(M,N,M)**
-
-```{r}
-gg_tsresiduals(fit_ets |> select(ets_mnm)) + 
-  labs(
-    title = 'ETS(M,N,M) residuals'
-  )-> p_ets_mnm_resid
-
-ggsave('figures/ETS(M,N,M)_residuals.png', plot = p_ets_mnm_resid,
-       width = 8, height = 5, dpi = 300)
-p_ets_mnm_resid
-```
-
-```{r}
-# ljung-box test
-augment(fit_ets |> select(ets_mnm)) |>  
-  features(.innov, ljung_box, lag = 24)
-```
-
-### **Log transformation ETS**
-
-```{r}
-fit_ets_log <- train_data |>
-  model(
-    # original scale models, for comparison
-    ets_mnm = ETS(requests_unique ~ error('M') + trend('N') + season('M')),
-    ets_ana = ETS(requests_unique ~ error('A') + trend('N') + season('A')),
-    # additive ETS on log counts: prop variation via the transformation
-    ets_log_ana = ETS(log(requests_unique) ~ error('A') + trend('N') + season('A')),
-    # Auto-selected ETS on log counts
-    ets_log_auto = ETS(log(requests_unique)),
-    # multiplicative ETS on log counts
-    ets_mnm_log = ETS(log(requests_unique) ~ error('M') + trend('N') + season('M')),
-    # multiplicative ETS with additive trend on log counts
-    ets_mam_log = ETS(log(requests_unique) ~ error('M') + trend('A') + season('M')),
-  )
-```
-
-```{r}
-fit_ets_log |> select(ets_log_auto)
-
-```
-
-```{r}
-fit_ets_log |> accuracy() |> filter(.model %in% c('ets_mnm','ets_ana','ets_log_ana','ets_mnm_log'))|> 
-  select(.model, RMSE, MAE, MAPE) |> 
-  left_join(
-    glance(fit_ets_log) |> select(.model, AICc),
-    by = '.model') |> arrange(AICc) |>
-  knitr::kable( 
-    digits = 2, caption = 'Training Fit by AICc')
-```
-
-```{r}
-# forecasts are back-transformed to request counts automatically
-fc_ets_log <- fit_ets_log |> forecast(h = 12)
-```
-
-```{r}
-# validation accuracy on the original scale
-fc_ets_log |> 
-  accuracy(pothole_monthly) |>
-  select(.model, RMSE, MAE, MAPE) |> 
-  arrange(RMSE)
-```
-
-```{r}
-fc_ets_log |> filter(.model %in% c('ets_mnm','ets_ana','ets_log_ana', 'ets_mnm_log')) |>
-  accuracy(pothole_monthly) |>
-  select(.model, RMSE, MAE, MAPE) |> 
-  arrange(RMSE) |> 
-  knitr::kable(digits = 2, caption = 'Validation Accuracy by RMSE (2025)')
-```
-
-### **Log counts ETS(M,N,M)**
-
-```{r}
-fit_ets_log |> select(ets_mnm_log) |> report()
-```
-
-```{r}
-fit_ets_log |>
-  select(ets_mnm_log) |>
-  forecast(h = 12) |>
-  autoplot(train_data |> filter_index('2020 Nov' ~ .)) +
-  autolayer(
-    augment(fit_ets_log |> select(ets_mnm_log)) |> filter_index('2020 Nov' ~ .), .fitted, colour = '#1874CD') +
-  autolayer(val_data, requests_unique, colour = "red") +
-  labs(
-    title = 'ETS(M,N,M) on log counts: fitted values and 12-month forecast',
-    subtitle = 'black = training data, blue = fitted, purple = forecast, red = actual',
-    y = 'Number of unique requests', x = NULL
-  ) -> p_ets_mnm_log
-
-ggsave('figures/ETS(M,N,M)_log_counts.png', plot = p_ets_mnm_log,
-       width = 8, height = 5, dpi = 300)
-p_ets_mnm_log
-```
-
-```{r}
-gg_tsresiduals(fit_ets_log |> select(ets_mnm_log)) + 
-  labs(
-    title = 'ETS(M,N,M) on log counts residuals'
-  ) -> p_ets_mnm_log_resid
-
-ggsave('figures/ETS(M,N,M)_log_residuals.png', plot = p_ets_mnm_log_resid,
-       width = 8, height = 5, dpi = 300)
-p_ets_mnm_log_resid
-```
-
-### **Log counts ETS(A,N,A)**
-
-```{r}
-fit_ets_log |> select(ets_log_ana) |> report()
-```
-
-```{r}
-fit_ets_log |>
-  select(ets_log_ana) |>
-  forecast(h = 12) |>
-  autoplot(train_data |> filter_index('2020 Nov' ~ .)) +
-  autolayer(
-    augment(fit_ets_log |> select(ets_log_ana)) |> filter_index('2020 Nov' ~ .), .fitted, colour = '#1874CD') +
-  autolayer(val_data, requests_unique, colour = "red") +
-  labs(
-    title = 'ETS(A,N,A) on log counts: fitted values and 12-month forecast',
-    subtitle = 'black = training data, blue = fitted, purple = forecast, red = actual',
-    y = 'Number of unique requests', x = NULL
-  ) -> p_ets_ana_log
-
-ggsave('figures/ETS(A,N,A)_log_counts.png', plot = p_ets_ana_log,
-       width = 8, height = 5, dpi = 300)
-p_ets_ana_log
-```
-
-```{r}
-gg_tsresiduals(fit_ets_log |> select(ets_log_ana)) + 
-  labs(
-    title = 'ETS(A,N,A) on log counts residuals'
-  )-> p_ets_ana_log_resid
-
-ggsave('figures/ETS(A,N,A)_log_residuals.png', plot = p_ets_ana_log_resid,
-       width = 8, height = 5, dpi = 300)
-p_ets_ana_log_resid
+p_ets_mna_fc
 ```
 
 ## ARIMA Modeling
