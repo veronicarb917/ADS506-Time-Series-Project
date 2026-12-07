@@ -1914,270 +1914,6 @@ knitr::kable(
 ```
 
 ```{r}
-# # Plot forecasted values, fitted values, training data and validation data
-# 
-# # names(as_tibble(tslm_final_fits))
-# 
-# # Extract fitted values
-# tslm_final_fits <- tslm_final |>
-#   augment() |>
-#   mutate(
-#     fitted_original = if_else(
-#       .model == "bc_f2",
-#       inv_box_cox(.fitted, lambda),
-#       .fitted
-#     )
-#   )
-# 
-# # Create plotting datasets (exclude bc_f2)
-# plot_fits <- tslm_final_fits |>
-#   as_tibble() |>
-#   dplyr::filter(.model %in% c("tslm", "tslm_p"))
-# 
-# plot_fc <- tslm_final_fc_med |>
-#   as_tibble() |>
-#   dplyr::filter(.model %in% c("tslm", "tslm_p"))
-# 
-# # Plot
-# ggplot() +
-#   # 95% prediction intervals
-#   geom_ribbon(
-#     data = plot_fc, #tslm_final_fc_med |> as_tibble() |> dplyr::filter(.model != "bc_f2"),
-#     aes(
-#       x = month,
-#      ymin = `95%_lower`,
-#      ymax = `95%_upper`,
-#      fill = .model
-#    ),
-#     alpha = 0.12,
-#     inherit.aes = FALSE
-#   ) +
-# 
-#   # 80% prediction intervals
-#   geom_ribbon(
-#    data = plot_fc,
-#     aes(
-#       x = month,
-#       ymin = `80%_lower`,
-#       ymax = `80%_upper`,
-#      fill = .model
-#     ),
-#    alpha = 0.22,
-#    inherit.aes = FALSE
-#   ) +
-#   
-#   # Training data
-#   geom_line(
-#     data = train_data |> as_tibble(),
-#     aes(x = month, y = requests_unique, colour = "Training data"),
-#     linewidth = 0.8
-#   ) +
-# 
-#   # Fitted values for both models
-#   geom_line(
-#     data = plot_fits,
-#     aes(
-#       x = month,
-#       y = .fitted,
-#       colour = paste0(.model, " fitted")
-#     ),
-#     linewidth = 0.8
-#   ) +
-# 
-#   # Validation data
-#   geom_line(
-#     data = val_data |> as_tibble(),
-#     aes(x = month, y = requests_unique, colour = "Validation data"),
-#     linewidth = 0.8
-#   ) +
-# 
-#   # Forecasts
-#   geom_line(
-#     data = plot_fc,
-#     aes(
-#       x = month,
-#       y = median_forecast,
-#       colour = paste0(.model, " forecast")
-#     ),
-#     linewidth = 0.9,
-#     linetype = "dashed"
-#   ) +
-# 
-#   scale_colour_manual(
-#   breaks = c(
-#     "Training data",
-#     "Validation data",
-#     "tslm fitted",
-#     "tslm forecast",
-#     "tslm_p fitted",
-#     "tslm_p forecast"
-#     # "bc_f2 fitted",
-#     # "bc_f2 forecast"
-#   ),
-#   values = c(
-#     "Training data" = "#404040",
-#     "Validation data" = "#000000",
-#     "tslm fitted" = "#0072B2",
-#     "tslm forecast" = "#0072B2",
-#     "tslm_p fitted" = "#CC79A7",
-#     "tslm_p forecast" = "#CC79A7"
-#     # "bc_f2 fitted" = "#D55E00",
-#     # "bc_f2 forecast" = "#D55E00"
-#   )
-# ) +
-#   
-#   scale_fill_manual(
-#   values = c(
-#     "tslm" = "#0072B2",
-#     "tslm_p" = "#CC79A7"
-#   )
-# ) +
-# 
-#   # Labels
-#   labs(
-#     title = "Final TSLM Model Comparison",
-#     subtitle = "Baseline TSLM vs TSLM with Precipitation",
-#     x = "Month",
-#     y = "Unique Requests",
-#     colour = NULL
-#   ) +
-# 
-#   # Theme
-#   theme_minimal() +
-#   theme(
-#   legend.position = "bottom",
-#   legend.box = "vertical",
-#   legend.text = element_text(size = 9),
-#   plot.title = element_text(face = "bold")
-# )
-```
-
-```{r}
-# # Plot forecasted values, fitted values, training data and validation data
-# 
-# # Extract fitted values
-# tslm_final_fits <- tslm_final |>
-#   augment() |>
-#   mutate(
-#     fitted_original = inv_box_cox(.fitted, lambda)
-#   )
-# 
-# # Plot
-# ggplot() +
-#   # 95% prediction intervals
-#   geom_ribbon(
-#     data = tslm_final_fc_med |> filter(.model == "tslm") |> as_tibble(),
-#     aes(
-#       x = month,
-#      ymin = `95%_lower`,
-#      ymax = `95%_upper`,
-#      fill = .model
-#    ),
-#    alpha = 0.12,
-#     inherit.aes = FALSE
-#   ) +
-# 
-#   # 80% prediction intervals
-#   geom_ribbon(
-#    data = tslm_final_fc_med |> as_tibble(),
-#     aes(
-#       x = month,
-#       ymin = `80%_lower`,
-#       ymax = `80%_upper`,
-#      fill = .model
-#     ),
-#    alpha = 0.22,
-#    inherit.aes = FALSE
-#   ) +
-#   
-#   # Training data
-#   geom_line(
-#     data = train_data |> as_tibble(),
-#     aes(x = month, y = requests_unique, colour = "Training data"),
-#     linewidth = 0.8
-#   ) +
-# 
-#   # Fitted values for both models
-#   geom_line(
-#     data = tslm_final_fits |> as_tibble(),
-#     aes(
-#       x = month,
-#       y = .fitted,
-#       colour = paste0(.model, " fitted")
-#     ),
-#     linewidth = 0.8
-#   ) +
-# 
-#   # Validation data
-#   geom_line(
-#     data = val_data |> as_tibble(),
-#     aes(x = month, y = requests_unique, colour = "Validation data"),
-#     linewidth = 0.8
-#   ) +
-# 
-#   # Forecasts for both models
-#   geom_line(
-#     data = tslm_final_fc_med |> as_tibble(),
-#     aes(
-#       x = month,
-#       y = median_forecast,
-#       colour = paste0(.model, " forecast")
-#     ),
-#     linewidth = 0.9,
-#     linetype = "dashed"
-#   ) +
-# 
-#   scale_colour_manual(
-#   breaks = c(
-#     "Training data",
-#     "Validation data",
-#     "tslm fitted",
-#     "tslm forecast",
-#     "tslm_p fitted",
-#     "tslm_p forecast",
-#     "bc_f2 fitted",
-#     "bc_f2 forecast"
-#   ),
-#   values = c(
-#     "Training data" = "#404040",
-#     "Validation data" = "#000000",
-#     "tslm fitted" = "#0072B2",
-#     "tslm forecast" = "#0072B2",
-#     "tslm_p fitted" = "#CC79A7",
-#     "tslm_p forecast" = "#CC79A7",
-#     "bc_f2 fitted" = "#D55E00",
-#     "bc_f2 forecast" = "#D55E00"
-#   )
-# ) +
-#   
-#   scale_fill_manual(
-#   values = c(
-#     "tslm" = "#0072B2",
-#     "tslm_p" = "#CC79A7",
-#     "bc_f2" = "#D55E00"
-#   )
-# ) +
-# 
-#   # Labels
-#   labs(
-#     title = "Final TSLM Model Comparison",
-#     subtitle = "Baseline TSLM vs Box-Cox Fourier K = 2",
-#     x = "Month",
-#     y = "Unique Requests",
-#     colour = NULL
-#   ) +
-# 
-#   # Theme
-#   theme_minimal() +
-#   theme(
-#   legend.position = "bottom",
-#   legend.box = "vertical",
-#   legend.text = element_text(size = 9),
-#   plot.title = element_text(face = "bold")
-# )
-```
-
-```{r}
 # Plot forecasted values, fitted values, training data and validation data
 
 tslm_final_fits <- tslm_final |>
@@ -2337,16 +2073,24 @@ p_bc_f2 <- tslm_plot_model(
   model_title = "Box-Cox Fourier Model (K = 2)"
 )
 
+# Plot 4: Box-Cox Fourier K = 2 with Precipitation Variable
+p_bc_f2_p <- tslm_plot_model(
+  model_name = "bc_f2_p",
+  model_colour = "#009E73",
+  model_title = "Box-Cox Fourier Model (K = 2) with Precipitation Variable"
+)
+
 # Display plots
 p_tslm
 p_tslm_p
 p_bc_f2
+p_bc_f2_p
 
 # ChatGPT (GPT-6) was used to adapt the code to create individual plots for each model.
 # OpenAI. (2026). ChatGPT (GPT-6) [Large language model]. https://chatgpt.com/
 ```
 
-The prediction intervals shown on the plots are consistent with the accuracy metrics demonstrating that the basic tslm and tslm_p models generate dramatically more accuracate forecasts than the BoxCox-transformed model. The prediction interval is slightly smaller with the tslm model with the precipitation variable, suggesting that the inclusion of precipitation data leads to greater accuracy.
+The prediction intervals shown on the plots are consistent with the accuracy metrics demonstrating that the basic tslm and tslm_p models generate dramatically more accurate forecasts than the BoxCox-transformed model. The prediction interval is slightly smaller with the tslm model with the precipitation variable, suggesting that the inclusion of precipitation data leads to greater accuracy.
 
 ## **Exponential Smoothing Modeling**
 
