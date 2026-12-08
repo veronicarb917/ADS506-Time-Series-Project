@@ -119,6 +119,21 @@ pothole_unique |>
 69% of pothole service requests are unique
 
 ```{r}
+pothole_daily <- pothole_unique |>
+  mutate(day = as.Date(date_requested)) |>
+  count(day, name = "requests") |>
+  as_tsibble(index = day)
+
+# any days missing
+has_gaps(pothole_daily) 
+
+# gaps
+pothole_daily |>
+  count_gaps() |>
+  arrange(desc(.n))
+```
+
+```{r}
 # monthly potholes (unique)
 pothole_monthly <- pothole_unique |> 
   # data to month 
@@ -139,26 +154,33 @@ pothole_monthly |> head() |>
 ```
 
 ```{r}
+# Check for gaps in the monthly time index
+has_gaps(pothole_monthly)
+```
+
+```{r}
+# Summarize the final dataset after excluding incomplete months
+pothole_monthly |>
+  as_tibble() |>
+  summarise(
+    first_month = min(month),
+    last_month = max(month),
+    months = n(),
+    unique_requests = sum(requests_unique),
+    total_reports = sum(total_reports),
+    duplicate_reports = total_reports - unique_requests
+  ) |>
+  knitr::kable(
+    caption = "Summary of the final monthly pothole dataset",
+  )
+```
+
+```{r}
 pothole_monthly |> 
   autoplot(requests_unique) +
   labs(
     title = 'Unique Monthly Requests',
     y = 'Number of unique requests')
-```
-
-```{r}
-pothole_daily <- pothole_unique |>
-  mutate(day = as.Date(date_requested)) |>
-  count(day, name = "requests") |>
-  as_tsibble(index = day)
-
-# any days missing
-has_gaps(pothole_daily) 
-
-# gaps
-pothole_daily |>
-  count_gaps() |>
-  arrange(desc(.n))
 ```
 
 ### Precipitation Data
@@ -183,6 +205,16 @@ prc <- precipitation_airport |>
   as_tsibble(index = Date) |>  filter_index('2016-01-01' ~ .)
 
 has_gaps(prc)
+```
+
+```{r}
+prc |>
+  as_tibble() |>
+  summarise(
+    observations = n(),
+    missing_prcp = sum(is.na(PRCP)),
+    missing_pct = mean(is.na(PRCP)) * 100
+  )
 ```
 
 ```{r}
@@ -991,7 +1023,7 @@ gtsave(
 ```{r}
 outliers_decomp |> autoplot() +
   labs(
-    title = 'Outliers - Unusual observations shown in STL remainder'
+    title = 'Unusual observations identified with robust STL'
   )-> p_outliers
 
 ggsave('figures/outliers.png', plot = p_outliers,
@@ -2052,6 +2084,22 @@ knitr::kable(
 
 # ChatGPT (GPT-6) helped me to create val_new_data and write out the calculations for the accuracy metrics. 
 # OpenAI. (2026). ChatGPT (GPT-6) [Large language model]. https://chatgpt.com/
+```
+
+```{r}
+tslm_final_accuracy_table <- tslm_final_accuracy |>
+  gt() |>
+  fmt_number(decimals = 2) |>
+  tab_header(
+    title = 'Final TSLM Validation Accuracy'
+  )
+
+tslm_final_accuracy_table
+
+gtsave(
+  tslm_final_accuracy_table,
+  filename = 'tables/tslm_final_accuracy_table.docx'
+)
 ```
 
 ```{r}
