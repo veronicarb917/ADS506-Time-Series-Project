@@ -2656,4 +2656,4 @@ val_fc2 |>
   )
 ```
 
-Test Evaluation: Compared to the validation set, the model predicted the test set with a lower RMSE of 287.2. The 95% confidence interval is much wider than the actual test data, which may be a cause for concern. However, the point forecasts predicted the levels of the seasonal variations quite well, with the error of predicting the winter peak a few months later than the actual peak, summer troughs slightly higher than actual values and spring slightly lower than actual.
+Test Evaluation: Compared to the validation set, the model predicted the test set with a lower RMSE of 287.2. The 95% confidence interval is much wider than the actual test data, which may be a cause for concern. However, the point forecasts predicted the levels of the seasonal variations quite well, with the error of predicting the winter peak a few months later than the actual peak, summer troughs slightly higher than actual values and spring slightly lower than actual
