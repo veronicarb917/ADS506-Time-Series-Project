@@ -257,9 +257,11 @@ pothole_monthly |>
     xintercept = as.Date(yearmonth('2025 Nov')),
     linetype = 'dashed', linewidth = 0.5, colour ='orange') +
   labs(
-    title = 'Monthly Unique Pothole Requests',
-    subtitle = 'Dashed line show validation period',
-    y = 'Number of unique requests'
+    title = 'Unique Pothole Requests',
+    subtitle = 'Dashed line show the start of the validation period',
+    caption = 'Sources: City of San Diego Get It Done Program',
+    y = 'Number of unique requests',
+    x = 'Month'
   ) -> p_unique_pothole_ts
 
 ggsave('figures/unique_pothole_requests_monthly.png', plot = p_unique_pothole_ts,
@@ -313,6 +315,58 @@ p_duplicates
 ```
 
 Both the total and unique requests show recurring seasonal fluctuations, with pronounced peaks in 2017, 2019, and 2023. Unique requests show a similar pattern, but with smaller peaks, suggesting that duplicate reports increase overall reporting activity. Overall, the recurring peaks suggest a seasonal pattern in pothole reports, while unique requests provide a clearer measure of distinct reported incidents.
+
+### Seasonal Plots
+
+```{r}
+train_data |> 
+  as_tibble() |> 
+  mutate(
+    date = as.Date(month),
+    month_year = year(date) + if_else(month(date) >= 10, 1, 0),
+    w_month = factor(month.abb[month(date)],
+                     levels = month.abb[c(10:12, 1:9)])
+  ) |> 
+  filter(month_year >= 2017, month_year <= 2024) |>
+  ggplot(aes(x = w_month, y = requests_unique,
+             colour = factor(month_year), group = month_year)) +
+  geom_line() +
+  labs(
+    title = "Seasonal plot by rainy season: unique pothole requests",
+    y = "Unique pothole requests per month", colour = "month_year",
+    x = 'Month'
+  ) -> p_seasonal_plot
+
+ggsave('figures/seasonal_plot.png', plot = p_seasonal_plot,
+       width = 8, height = 5, dpi = 300)
+p_seasonal_plot
+```
+
+The seasonal plot shows a recurring pattern in unique pothole requests during rainy seasons. Requests generally rise in the winter months, especially from January to March, then decline toward summer. However, the timing and size of each year’s peak vary, suggesting that winter patterns are less stable than seasonal patterns in summer and early fall, when the number of requests remains consistent.
+
+```{r}
+monthly_prcp |> 
+  as_tibble() |> 
+  mutate(
+    date = as.Date(Month),
+    month_year = year(date) + if_else(month(date) >= 10, 1, 0),
+    w_month = factor(month.abb[month(date)],
+                     levels = month.abb[c(10:12, 1:9)])
+  ) |> 
+  filter(month_year >= 2017, month_year <= 2024) |>
+  ggplot(aes(x = w_month, y = PRCP,
+             colour = factor(month_year), group = month_year)) +
+  geom_line() +
+  labs(
+    title = "Seasonal plot: Precipitation",
+    colour = "month_year",
+    x = 'Month'
+  ) -> p_rain_seasonal_plot
+
+ggsave('figures/rain_seasonal_plot.png', plot = p_rain_seasonal_plot,
+       width = 8, height = 5, dpi = 300)
+p_rain_seasonal_plot
+```
 
 ### Investigating the Lead Times
 
@@ -732,56 +786,73 @@ g3 <- ggplot(mo_lead_time,
 
 ```
 
-### Seasonal Plots
-
 ```{r}
-train_data |> 
-  as_tibble() |> 
-  mutate(
-    date = as.Date(month),
-    month_year = year(date) + if_else(month(date) >= 10, 1, 0),
-    w_month = factor(month.abb[month(date)],
-                     levels = month.abb[c(10:12, 1:9)])
-  ) |> 
-  filter(month_year >= 2017, month_year <= 2024) |>
-  ggplot(aes(x = w_month, y = requests_unique,
-             colour = factor(month_year), group = month_year)) +
-  geom_line() +
+# Monthly precipitation
+g1 <- ggplot(
+  monthly_prcp,
+  aes(x = as.Date(Month), y = PRCP)
+) +
+  geom_col(
+    fill = "steelblue",
+    alpha = 0.75
+  ) +
+  scale_x_date(
+    date_breaks = "1 year",
+    date_labels = "%Y"
+  ) +
   labs(
-    title = "Seasonal plot by rainy season: unique pothole requests",
-    y = "Unique pothole requests per month", colour = "month_year",
-    x = 'Month'
-  ) -> p_seasonal_plot
+    title = "Monthly Precipitation",
+    x = NULL,
+    y = "Inches" 
+  ) +
+  theme(
+    plot.title = element_text(face = "bold"),
+    axis.text.x = element_blank()
+  )
 
-ggsave('figures/seasonal_plot.png', plot = p_seasonal_plot,
-       width = 8, height = 5, dpi = 300)
-p_seasonal_plot
-```
-
-The seasonal plot shows a recurring pattern in unique pothole requests during rainy seasons. Requests generally rise in the winter months, especially from January to March, then decline toward summer. However, the timing and size of each year’s peak vary, suggesting that winter patterns are less stable than seasonal patterns in summer and early fall, when the number of requests remains consistent.
-
-```{r}
-monthly_prcp |> 
-  as_tibble() |> 
-  mutate(
-    date = as.Date(Month),
-    month_year = year(date) + if_else(month(date) >= 10, 1, 0),
-    w_month = factor(month.abb[month(date)],
-                     levels = month.abb[c(10:12, 1:9)])
-  ) |> 
-  filter(month_year >= 2017, month_year <= 2024) |>
-  ggplot(aes(x = w_month, y = PRCP,
-             colour = factor(month_year), group = month_year)) +
-  geom_line() +
+# Monthly unique pothole requests
+g2 <- ggplot(
+  pothole_monthly,
+  aes(x = as.Date(month), y = requests_unique)
+) +
+  geom_line(
+    color = "darkgreen",
+    linewidth = 0.9
+  ) +
+  scale_x_date(
+    date_breaks = "1 year",
+    date_labels = "%Y"
+  ) +
   labs(
-    title = "Seasonal plot: Precipitation",
-    colour = "month_year",
-    x = 'Month'
-  ) -> p_rain_seasonal_plot
+    title = "Monthly Pothole Requests",
+    x = NULL,
+    y = "Unique Requests"
+  ) +
+  theme(
+    plot.title = element_text(face = "bold")
+  )
 
-ggsave('figures/rain_seasonal_plot.png', plot = p_rain_seasonal_plot,
-       width = 8, height = 5, dpi = 300)
-p_rain_seasonal_plot
+#  both plots are combined vertically using patchwork
+p_prcp_requests <- (g1 / g2) +
+  plot_layout(heights = c(1, 1)) +
+  plot_annotation(
+    title = "Precipitation: A Strong Predictor of Pothole Requests",
+    subtitle = "Monthly trends over time",
+    caption = paste(
+      "Sources: City of San Diego Get It Done Program",
+      "and NOAA San Diego International Airport Station"
+    )
+  )
+
+p_prcp_requests
+
+ggsave(
+  "figures/precipitation_predictor.png",
+  plot = p_prcp_requests,
+  width = 12,
+  height = 7.5,
+  dpi = 300
+)
 ```
 
 ### Data Transformations
@@ -888,12 +959,33 @@ outliers_decomp <- train_data |>
   components()
 
 # unusual observations
-outliers_decomp |> 
+outliers <- outliers_decomp |> 
   filter(
     remainder < quantile(remainder, 0.25) - 3 * IQR(remainder) |
       remainder > quantile(remainder, 0.75) + 3 * IQR(remainder)
+  ) 
+
+
+outliers_table <- outliers |> gt() |>
+  fmt_number(decimals = 2) |>
+  cols_label( 
+    .model = 'Model',
+    month = 'Month',
+    requests_unique = 'Unique Requests',
+    trend = 'Trend',
+    season_12 = 'Seasonality (12)',
+    remainder = 'Remainder',
+    season_adjust = 'Adjusted Seasonality'
   ) |> 
-  knitr::kable()
+  tab_header(title = 'Outlier Decomposition')
+
+
+outliers_table
+
+gtsave(
+  outliers_table,
+  filename = 'tables/outliers_table.docx'
+)
 ```
 
 ```{r}
